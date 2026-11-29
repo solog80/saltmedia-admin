@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   Tv,
   Users,
@@ -12,6 +12,10 @@ import {
   TrendingUp,
   MonitorPlay,
   MapPin,
+  Smartphone,
+  Monitor,
+  X,
+  ChevronRight,
 } from 'lucide-react';
 import { AnalyticsNav } from '@/app/components/AnalyticsNav';
 import SimpleLineChart from '@/app/components/SimpleLineChart';
@@ -88,6 +92,93 @@ const StatCard = ({
 
 const STREAM_STATION_KEYS = new Set(['stream', 'stream2', 'tv1', 'tv2']);
 
+const PlatformPieChart = ({
+  app,
+  browser,
+  other,
+  size = 88,
+}: {
+  app: number;
+  browser: number;
+  other: number;
+  size?: number;
+}) => {
+  const total = app + browser + other;
+  const r = 16;
+  const circumference = 2 * Math.PI * r;
+
+  if (total <= 0) {
+    return (
+      <svg width={size} height={size} viewBox="0 0 64 64" className="shrink-0">
+        <circle cx="32" cy="32" r="32" fill="rgba(255,255,255,0.08)" />
+      </svg>
+    );
+  }
+
+  const appLen = (app / total) * circumference;
+  const browserLen = (browser / total) * circumference;
+  const otherLen = (other / total) * circumference;
+
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 64 64"
+      className="shrink-0 drop-shadow-[0_4px_12px_rgba(0,0,0,0.35)]"
+      role="img"
+      aria-label={`Apps ${app}, Browsers ${browser}${other > 0 ? `, Other ${other}` : ''}`}
+    >
+      <circle cx="32" cy="32" r="32" fill="rgba(255,255,255,0.06)" />
+      <g transform="rotate(-90 32 32)">
+        {app > 0 && (
+          <circle
+            cx="32"
+            cy="32"
+            r={r}
+            fill="transparent"
+            stroke="#10b981"
+            strokeWidth="32"
+            strokeDasharray={`${appLen} ${circumference}`}
+            strokeDashoffset={0}
+          />
+        )}
+        {browser > 0 && (
+          <circle
+            cx="32"
+            cy="32"
+            r={r}
+            fill="transparent"
+            stroke="#38bdf8"
+            strokeWidth="32"
+            strokeDasharray={`${browserLen} ${circumference}`}
+            strokeDashoffset={-appLen}
+          />
+        )}
+        {other > 0 && (
+          <circle
+            cx="32"
+            cy="32"
+            r={r}
+            fill="transparent"
+            stroke="rgba(255,255,255,0.45)"
+            strokeWidth="32"
+            strokeDasharray={`${otherLen} ${circumference}`}
+            strokeDashoffset={-(appLen + browserLen)}
+          />
+        )}
+      </g>
+      <circle
+        cx="32"
+        cy="32"
+        r="31.25"
+        fill="transparent"
+        stroke="rgba(255,255,255,0.18)"
+        strokeWidth="1.5"
+      />
+    </svg>
+  );
+};
+
 const BarRow = ({
   label,
   value,
@@ -113,6 +204,16 @@ const BarRow = ({
 
 export default function LiveTvStatsPage() {
   const [historyMinutes, setHistoryMinutes] = useState(60);
+  const [showClientsModal, setShowClientsModal] = useState(false);
+
+  useEffect(() => {
+    if (!showClientsModal) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowClientsModal(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [showClientsModal]);
 
   const live = useLiveViewers(5);
   const livePeak = useLivePeak(60);
@@ -166,6 +267,16 @@ export default function LiveTvStatsPage() {
         })
         .sort((a, b) => b.viewers - a.viewers)
     : [];
+
+  const platforms = liveData?.platforms || { app: 0, browser: 0, other: 0 };
+  const platformTotal = platforms.app + platforms.browser + platforms.other;
+  const appPct = platformTotal > 0 ? Math.round((platforms.app / platformTotal) * 100) : 0;
+  const browserPct = platformTotal > 0 ? Math.round((platforms.browser / platformTotal) * 100) : 0;
+  const otherPct = platformTotal > 0 ? Math.max(0, 100 - appPct - browserPct) : 0;
+  const liveClients = liveData?.clients || [];
+  const maxClientViewers = Math.max(...liveClients.map((c) => c.viewers), 1);
+  const tv1Platforms = liveData?.stream_platforms?.['tv1/stream'] || { app: 0, browser: 0, other: 0 };
+  const tv2Platforms = liveData?.stream_platforms?.['tv2/live'] || { app: 0, browser: 0, other: 0 };
 
   const getFlagEmoji = (code: string) => {
     if (!code || code.length !== 2) return '🌐';
@@ -269,7 +380,7 @@ export default function LiveTvStatsPage() {
       </div>
 
       <div className="grid gap-4 grid-cols-1 md:grid-cols-2 lg:grid-cols-4">
-        <div className="frosted-glass p-6 border border-white/10 rounded-lg">
+        <div className="frosted-glass p-6 border border-white/10 rounded-lg flex flex-col">
           <h2 className="text-lg font-semibold text-white mb-4 flex items-center gap-2">
             <MonitorPlay size={18} className="text-blue-400" />
             Live Streams
@@ -287,9 +398,78 @@ export default function LiveTvStatsPage() {
           ) : (
             <p className="text-white/40 text-sm">No viewers in current window.</p>
           )}
-          <div className="mt-4 pt-4 border-t border-white/10">
+
+          <button
+            type="button"
+            onClick={() => setShowClientsModal(true)}
+            className="mt-4 flex-1 w-full text-left p-4 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 hover:border-white/25 transition-all group cursor-pointer flex flex-col justify-between"
+          >
+            <div className="flex items-center justify-between w-full">
+              <span className="text-xs font-semibold uppercase tracking-wider text-white/70 flex items-center gap-1.5">
+                <Smartphone size={13} className="text-emerald-400" />
+                Apps vs Browsers
+              </span>
+              <span className="text-xs text-blue-400 group-hover:text-blue-300 flex items-center gap-0.5">
+                Details
+                <ChevronRight size={13} className="transition-transform group-hover:translate-x-0.5" />
+              </span>
+            </div>
+
+            {platformTotal > 0 ? (
+              <>
+                <div className="flex items-center justify-center py-4 flex-1">
+                  <PlatformPieChart
+                    app={platforms.app}
+                    browser={platforms.browser}
+                    other={platforms.other}
+                    size={168}
+                  />
+                </div>
+                <div className="w-full space-y-1.5 text-xs pt-2 border-t border-white/10">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-white/85">
+                      <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 shrink-0" />
+                      Mobile / TV Apps
+                    </span>
+                    <span className="font-semibold text-white">
+                      {platforms.app.toLocaleString()}{' '}
+                      <span className="text-white/50 font-normal">({appPct}%)</span>
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="flex items-center gap-2 text-white/85">
+                      <span className="w-2.5 h-2.5 rounded-full bg-sky-400 shrink-0" />
+                      Web Browsers
+                    </span>
+                    <span className="font-semibold text-white">
+                      {platforms.browser.toLocaleString()}{' '}
+                      <span className="text-white/50 font-normal">({browserPct}%)</span>
+                    </span>
+                  </div>
+                  {platforms.other > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-2 text-white/60">
+                        <span className="w-2.5 h-2.5 rounded-full bg-white/40 shrink-0" />
+                        Other
+                      </span>
+                      <span className="font-semibold text-white/80">
+                        {platforms.other.toLocaleString()}{' '}
+                        <span className="text-white/40 font-normal">({otherPct}%)</span>
+                      </span>
+                    </div>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="flex-1 flex items-center justify-center py-6">
+                <p className="text-xs text-white/40">Tap to view client breakdown</p>
+              </div>
+            )}
+          </button>
+
+          <div className="mt-4 pt-3 border-t border-white/10">
             <p className="text-xs text-white/40">
-              Varnish log ring sliding window
+              Varnish 30s sliding window · Tap pie chart for details
             </p>
           </div>
         </div>
@@ -464,6 +644,170 @@ export default function LiveTvStatsPage() {
           )}
         </div>
       </div>
+
+      {showClientsModal && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"
+          onClick={() => setShowClientsModal(false)}
+        >
+          <div
+            className="frosted-glass border border-white/20 w-full max-w-2xl max-h-[85vh] overflow-y-auto rounded-lg p-6 space-y-5 relative custom-scrollbar"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-4">
+              <div>
+                <h3 className="text-lg font-bold text-white flex items-center gap-2">
+                  <Smartphone size={18} className="text-emerald-400" />
+                  Live Viewers: Apps vs Browsers
+                  <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-red-500/20 text-red-300 border border-red-500/30">
+                    <span className="w-1.5 h-1.5 rounded-full bg-red-400 animate-pulse" />
+                    LIVE
+                  </span>
+                </h3>
+                <p className="text-xs text-white/50 mt-1">
+                  Real-time 30-second Varnish window classified by client User-Agent (refreshes every 5s)
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setShowClientsModal(false)}
+                className="p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+                aria-label="Close modal"
+              >
+                <X size={20} />
+              </button>
+            </div>
+
+            <div className="flex flex-col sm:flex-row items-center gap-5 rounded-lg border border-white/10 bg-white/5 p-4">
+              <PlatformPieChart
+                app={platforms.app}
+                browser={platforms.browser}
+                other={platforms.other}
+                size={132}
+              />
+              <div className="flex-1 w-full grid grid-cols-1 sm:grid-cols-3 gap-3">
+                <div className="rounded-lg border border-emerald-500/25 bg-emerald-500/10 p-3">
+                  <div className="flex items-center gap-1.5 text-xs text-emerald-300 font-medium">
+                    <Smartphone size={14} />
+                    Apps
+                  </div>
+                  <div className="text-2xl font-bold text-white mt-1">
+                    {platforms.app.toLocaleString()}
+                  </div>
+                  <div className="text-xs text-emerald-300/80 mt-0.5">{appPct}% of live</div>
+                </div>
+
+                <div className="rounded-lg border border-sky-500/25 bg-sky-500/10 p-3">
+                  <div className="flex items-center gap-1.5 text-xs text-sky-300 font-medium">
+                    <Monitor size={14} />
+                    Browsers
+                  </div>
+                  <div className="text-2xl font-bold text-white mt-1">
+                    {platforms.browser.toLocaleString()}
+                  </div>
+                  <div className="text-xs text-sky-300/80 mt-0.5">{browserPct}% of live</div>
+                </div>
+
+                <div className="rounded-lg border border-white/15 bg-white/5 p-3">
+                  <div className="flex items-center gap-1.5 text-xs text-white/70 font-medium">
+                    <Users size={14} />
+                    Total Live
+                  </div>
+                  <div className="text-2xl font-bold text-white mt-1">
+                    {platformTotal.toLocaleString()}
+                  </div>
+                  <div className="text-xs text-white/50 mt-0.5">
+                    Other: {platforms.other.toLocaleString()} ({otherPct}%)
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              {[
+                { name: 'Salt TV One', data: tv1Platforms },
+                { name: 'Salt TV Two', data: tv2Platforms },
+              ].map((ch) => {
+                const chTotal = ch.data.app + ch.data.browser + ch.data.other;
+                return (
+                  <div key={ch.name} className="rounded-lg border border-white/10 bg-white/5 p-3.5">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="text-sm font-semibold text-white">{ch.name}</span>
+                      <span className="text-xs text-white/60">{chTotal.toLocaleString()} live</span>
+                    </div>
+                    <div className="flex items-center gap-3 text-xs">
+                      <span className="text-emerald-300">
+                        Apps: <strong className="text-white">{ch.data.app.toLocaleString()}</strong>
+                      </span>
+                      <span className="text-sky-300">
+                        Browsers: <strong className="text-white">{ch.data.browser.toLocaleString()}</strong>
+                      </span>
+                      {ch.data.other > 0 && (
+                        <span className="text-white/50">
+                          Other: <strong className="text-white/80">{ch.data.other.toLocaleString()}</strong>
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            <div>
+              <h4 className="text-sm font-semibold text-white mb-3">Client Breakdown</h4>
+              {liveClients.length > 0 ? (
+                <div className="space-y-3">
+                  {liveClients.map((c) => {
+                    const share = platformTotal > 0 ? ((c.viewers / platformTotal) * 100).toFixed(1) : '0.0';
+                    const isApp = c.category === 'app';
+                    const isBrowser = c.category === 'browser';
+                    const barColor = isApp ? 'bg-emerald-500' : isBrowser ? 'bg-sky-400' : 'bg-white/40';
+                    const pillClass = isApp
+                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/30'
+                      : isBrowser
+                        ? 'bg-sky-500/20 text-sky-300 border-sky-500/30'
+                        : 'bg-white/10 text-white/60 border-white/15';
+                    return (
+                      <div key={c.client} className="rounded-lg border border-white/10 bg-white/[0.03] p-3">
+                        <div className="flex items-center justify-between gap-2 mb-1.5">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span className="text-sm font-medium text-white truncate">{c.client}</span>
+                            <span className={`text-[10px] uppercase tracking-wider px-1.5 py-0.5 rounded border ${pillClass}`}>
+                              {c.category}
+                            </span>
+                          </div>
+                          <div className="text-right shrink-0">
+                            <span className="text-sm font-semibold text-white">
+                              {c.viewers.toLocaleString()}
+                            </span>
+                            <span className="text-xs text-white/50 ml-1.5">({share}%)</span>
+                          </div>
+                        </div>
+                        <div className="h-2 bg-white/5 rounded-full overflow-hidden border border-white/10">
+                          <div
+                            className={`h-full ${barColor} rounded-full transition-all duration-300`}
+                            style={{ width: `${Math.min(100, (c.viewers / maxClientViewers) * 100)}%` }}
+                          />
+                        </div>
+                        <div className="flex items-center justify-between text-[11px] text-white/50 mt-1.5">
+                          <span>Salt TV One: {c.tv1.toLocaleString()}</span>
+                          <span>Salt TV Two: {c.tv2.toLocaleString()}</span>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-sm text-white/40">No active client breakdown in the current 30s window yet.</p>
+              )}
+            </div>
+
+            <p className="text-[11px] text-white/40 border-t border-white/10 pt-3">
+              Note: Apple&apos;s media engine sends <code className="text-white/60">AppleCoreMedia</code> for both the native iOS app and iOS Safari video playback, so both appear under iOS / iPadOS.
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

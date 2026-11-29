@@ -32,6 +32,20 @@ export interface ViewerIsp {
   viewers: number;
 }
 
+export interface PlatformSummary {
+  app: number;
+  browser: number;
+  other: number;
+}
+
+export interface ClientBreakdownItem {
+  client: string;
+  category: 'app' | 'browser' | 'other' | string;
+  viewers: number;
+  tv1: number;
+  tv2: number;
+}
+
 export interface LiveViewers {
   viewers: number;
   total_connections?: number;
@@ -44,6 +58,9 @@ export interface LiveViewers {
   ipv6: number;
   window_minutes: number;
   streams: Record<string, number>;
+  platforms?: PlatformSummary;
+  stream_platforms?: Record<string, PlatformSummary>;
+  clients?: ClientBreakdownItem[];
   countries: ViewerCountry[];
   cities?: ViewerCity[];
   isps: ViewerIsp[];
