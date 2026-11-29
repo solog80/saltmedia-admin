@@ -459,15 +459,15 @@ export default function BroadcastPage() {
       { key: 'broadcasterName', label: 'Display Name', type: 'text' },
     ]},
     { key: 'returnFeed', label: 'Return Feed', fields: [
-      { key: 'url', label: 'SRT URL', type: 'text' },
+      { key: 'url', label: 'Return Feed URL (SRT or WHEP)', type: 'text' },
       { key: 'latencyMs', label: 'Latency (ms)', type: 'number' },
       { key: 'srtPassphrase', label: 'Passphrase', type: 'text' },
       { key: 'srtSenderMode', label: 'Sender Mode', type: 'select', options: [
         {v:'caller', l:'Caller'}, {v:'listener', l:'Listener'}, {v:'rendezvous', l:'Rendezvous'}]},
       { key: 'backend', label: 'Backend', type: 'select', options: [
-        {v:'auto', l:'Auto'}, {v:'srtPlatform', l:'Native SRT'}]},
+        {v:'auto', l:'Auto'}, {v:'srtPlatform', l:'Native SRT'}, {v:'whep', l:'WHEP / WebRTC'}]},
       { key: 'maxHeight', label: 'Max Height', type: 'select', numeric: true, options: [
-        {v:'0', l:'Full'}, {v:'1080', l:'1080p'}, {v:'720', l:'720p'}, {v:'480', l:'480p'}]},
+        {v:'0', l:'Full'}, {v:'1080', l:'1080p'}, {v:'720', l:'720p'}, {v:'480', l:'480p'}, {v:'360', l:'360p'}]},
       { key: 'autoplayOnLive', label: 'Autoplay on live', type: 'bool' },
       { key: 'startMuted', label: 'Start muted', type: 'bool' },
     ]},
