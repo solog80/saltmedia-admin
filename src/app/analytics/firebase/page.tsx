@@ -68,6 +68,16 @@ const StatCard = ({
   );
 };
 
+const formatDuration = (seconds: number) => {
+  const total = Math.max(0, Math.round(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h}h ${m}m`;
+  if (m > 0) return `${m}m ${s}s`;
+  return `${s}s`;
+};
+
 const MetricsTable = ({
   title,
   data,
@@ -75,43 +85,59 @@ const MetricsTable = ({
   icon: Icon,
 }: {
   title: string;
-  data: any[];
+  data: any[] | null | undefined;
   columns: { key: string; label: string }[];
-  icon: React.ComponentType<{ size: number }>;
-}) => (
-  <div className="frosted-glass border border-white/10 p-6 rounded-lg">
-    <div className="flex items-center gap-3 mb-6">
-      <Icon size={24} className="text-blue-400" />
-      <h3 className="text-lg font-semibold text-white">{title}</h3>
-    </div>
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b border-white/10">
-            {columns.map((col) => (
-              <th key={col.key} className="text-left py-3 px-4 text-white/60 font-medium">
-                {col.label}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {data.slice(0, 10).map((row, idx) => (
-            <tr key={idx} className="border-b border-white/5 hover:bg-white/5 transition">
-              {columns.map((col) => (
-                <td key={col.key} className="py-3 px-4 text-white">
-                  {col.key === 'percentage' && typeof row[col.key] === 'number'
-                    ? `${row[col.key]}%`
-                    : row[col.key]}
-                </td>
+  icon: React.ComponentType<{ size?: number; className?: string }>;
+}) => {
+  const rows = Array.isArray(data) ? data : [];
+  return (
+    <div className="frosted-glass border border-white/10 p-6 rounded-lg">
+      <div className="flex items-center gap-3 mb-6">
+        <Icon size={24} className="text-blue-400" />
+        <h3 className="text-lg font-semibold text-white">{title}</h3>
+      </div>
+      {rows.length === 0 ? (
+        <div className="py-8 text-center text-white/40 text-sm">No data available for this date range</div>
+      ) : (
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-white/10">
+                {columns.map((col) => (
+                  <th key={col.key} className="text-left py-3 px-4 text-white/60 font-medium">
+                    {col.label}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              {rows.slice(0, 15).map((row, idx) => (
+                <tr key={idx} className="border-b border-white/5 hover:bg-white/5 transition">
+                  {columns.map((col) => {
+                    const val = row[col.key];
+                    let display: React.ReactNode = val;
+                    if (col.key === 'percentage' && typeof val === 'number') {
+                      display = `${val}%`;
+                    } else if ((col.key === 'avgWatchTime' || col.key === 'avgSessionDuration') && typeof val === 'number') {
+                      display = formatDuration(val);
+                    } else if (typeof val === 'number') {
+                      display = val.toLocaleString();
+                    }
+                    return (
+                      <td key={col.key} className="py-3 px-4 text-white capitalize">
+                        {display}
+                      </td>
+                    );
+                  })}
+                </tr>
               ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
+            </tbody>
+          </table>
+        </div>
+      )}
     </div>
-  </div>
-);
+  );
+};
 
 function getTodayRange() {
   const today = new Date().toISOString().split('T')[0];
@@ -258,23 +284,23 @@ export default function FirebaseAnalyticsPage() {
         <div className="frosted-glass border border-green-500/30 p-6 bg-gradient-to-br from-green-500/20 to-green-500/10">
           <div className="flex items-center gap-3 mb-2">
             <Users size={20} className="text-green-400" />
-            <span className="text-white/60">Day 1 Retention</span>
+            <span className="text-white/60">Daily Stickiness (DAU / WAU)</span>
           </div>
-          <p className="text-3xl font-bold text-white">{data.retention.day1}</p>
+          <p className="text-3xl font-bold text-white">{data.retention?.day1 ?? '0%'}</p>
         </div>
         <div className="frosted-glass border border-blue-500/30 p-6 bg-gradient-to-br from-blue-500/20 to-blue-500/10">
           <div className="flex items-center gap-3 mb-2">
             <TrendingUp size={20} className="text-blue-400" />
-            <span className="text-white/60">Day 7 Retention</span>
+            <span className="text-white/60">Weekly Active Share (WAU / MAU)</span>
           </div>
-          <p className="text-3xl font-bold text-white">{data.retention.day7}</p>
+          <p className="text-3xl font-bold text-white">{data.retention?.day7 ?? '0%'}</p>
         </div>
         <div className="frosted-glass border border-purple-500/30 p-6 bg-gradient-to-br from-purple-500/20 to-purple-500/10">
           <div className="flex items-center gap-3 mb-2">
             <TrendingUp size={20} className="text-purple-400" />
-            <span className="text-white/60">Day 30 Retention</span>
+            <span className="text-white/60">Returning User Share</span>
           </div>
-          <p className="text-3xl font-bold text-white">{data.retention.day30}</p>
+          <p className="text-3xl font-bold text-white">{data.retention?.day30 ?? '0%'}</p>
         </div>
       </div>
 
@@ -388,7 +414,7 @@ export default function FirebaseAnalyticsPage() {
           { key: 'type', label: 'Content Type' },
           { key: 'users', label: 'Users' },
           { key: 'sessions', label: 'Sessions' },
-          { key: 'avgWatchTime', label: 'Avg Watch Time (s)' },
+          { key: 'avgWatchTime', label: 'Avg Duration' },
         ]}
         icon={BarChart3}
       />
@@ -409,12 +435,12 @@ export default function FirebaseAnalyticsPage() {
       {/* Geographic Details */}
       <MetricsTable
         title="Geographic Analysis (Top 15)"
-        data={data.geographic.breakdown}
+        data={data.geographic?.breakdown}
         columns={[
           { key: 'country', label: 'Country' },
           { key: 'users', label: 'Users' },
           { key: 'sessions', label: 'Sessions' },
-          { key: 'avgSessionDuration', label: 'Avg Session (s)' },
+          { key: 'avgSessionDuration', label: 'Avg Session' },
           { key: 'percentage', label: 'Share' },
         ]}
         icon={Globe}

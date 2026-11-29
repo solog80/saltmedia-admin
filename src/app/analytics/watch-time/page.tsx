@@ -7,10 +7,14 @@ import { useAnalytics } from '@/lib/hooks/useAnalytics';
 import DateRangePicker from '@/app/components/DateRangePicker';
 
 const formatTime = (seconds: number) => {
-  const h = Math.floor(seconds / 3600);
-  const m = Math.floor((seconds % 3600) / 60);
-  const s = Math.floor(seconds % 60);
+  const total = Math.max(0, Math.round(seconds || 0));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
 
+  if (h >= 100) {
+    return `${h.toLocaleString()}h ${m.toString().padStart(2, '0')}m`;
+  }
   if (h > 0) {
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
@@ -145,49 +149,72 @@ export default function WatchTimeAnalyticsPage() {
         </div>
 
         <div className="frosted-glass p-6 border border-blue-500/30">
-          <p className="text-sm text-white/60 mb-2">Accuracy Level</p>
+          <p className="text-sm text-white/60 mb-2">Tracking Source</p>
           <div className="flex items-center gap-2">
-            <p className="text-4xl font-bold text-blue-400">15s</p>
-            <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-1 rounded-full uppercase font-bold tracking-wider">High</span>
+            <p className="text-3xl font-bold text-blue-400">{isWatch ? 'Live TV + VOD' : 'AzuraCast'}</p>
+            <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-1 rounded-full uppercase font-bold tracking-wider">Web + App</span>
           </div>
-          <p className="text-xs text-white/40 mt-2">Heartbeat interval for ground truth</p>
+          <p className="text-xs text-white/40 mt-2">
+            {isWatch ? 'Live TV stream snapshots (60s) + VOD sessions' : 'Server-side radio stream listener telemetry'}
+          </p>
         </div>
       </div>
 
       {/* Duration Distribution */}
       <div className={`frosted-glass p-6 border ${isWatch ? 'border-blue-500/30' : 'border-purple-500/30'}`}>
-        <div className="mb-6 flex items-center gap-3">
-          <TrendingUp size={24} className={isWatch ? 'text-blue-400' : 'text-purple-400'} />
-          <h2 className="text-lg font-semibold text-white">Session Duration Distribution</h2>
+        <div className="mb-6 flex items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <TrendingUp size={24} className={isWatch ? 'text-blue-400' : 'text-purple-400'} />
+            <h2 className="text-lg font-semibold text-white">Session Duration Distribution</h2>
+          </div>
+          <div className="hidden sm:flex items-center gap-2 text-[11px] text-white/40">
+            <span>0%</span>
+            <div
+              className="w-20 h-2 rounded-full"
+              style={{
+                background: 'linear-gradient(90deg, #3b82f6 0%, #22c55e 35%, #f59e0b 70%, #ef4444 100%)',
+              }}
+            />
+            <span>100%</span>
+          </div>
         </div>
 
         <div className="space-y-4">
           {filteredDistribution.length > 0 ? (
-            filteredDistribution.map((dist: WatchTimeDistribution, idx: number) => {
-              const maxCount = Math.max(...filteredDistribution.map(d => d.count));
-              const barWidth = maxCount > 0 ? (dist.count / maxCount) * 100 : 0;
-              const totalInCategory = filteredDistribution.reduce((sum, d) => sum + d.count, 0);
-              const percentage = totalInCategory > 0 ? Math.round((dist.count / totalInCategory) * 100) : 0;
-
-              return (
-                <div key={idx} className="space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-white">{dist.range}</span>
-                    <span className="text-sm text-white/60">
-                      {dist.count} sessions ({percentage}%)
-                    </span>
-                  </div>
-                  <div className="w-full bg-white/10 rounded-full h-3 overflow-hidden border border-white/5">
-                    <div
-                      className={`h-full bg-gradient-to-r transition-all duration-1000 ${
-                        isWatch ? 'from-blue-600 to-blue-400' : 'from-purple-600 to-purple-400'
-                      }`}
-                      style={{ width: `${barWidth}%` }}
-                    />
-                  </div>
-                </div>
+            (() => {
+              const totalInCategory = filteredDistribution.reduce(
+                (sum: number, d: WatchTimeDistribution) => sum + d.count,
+                0
               );
-            })
+              return filteredDistribution.map((dist: WatchTimeDistribution, idx: number) => {
+                const exactPct = totalInCategory > 0 ? (dist.count / totalInCategory) * 100 : 0;
+                const barWidth = Math.min(100, Math.max(0, exactPct));
+                const percentage = Math.round(exactPct);
+
+                return (
+                  <div key={idx} className="space-y-2">
+                    <div className="flex items-center justify-between">
+                      <span className="text-sm font-medium text-white">{dist.range}</span>
+                      <span className="text-sm text-white/60">
+                        {dist.count.toLocaleString()} sessions ({percentage}%)
+                      </span>
+                    </div>
+                    <div className="w-full bg-white/10 rounded-full h-3 overflow-hidden border border-white/5">
+                      <div
+                        className="h-full rounded-full transition-all duration-1000"
+                        style={{
+                          width: `${barWidth}%`,
+                          backgroundImage:
+                            'linear-gradient(90deg, #3b82f6 0%, #22c55e 35%, #f59e0b 70%, #ef4444 100%)',
+                          backgroundSize: barWidth > 0 ? `${(100 / barWidth) * 100}% 100%` : '100% 100%',
+                          backgroundPosition: 'left center',
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              });
+            })()
           ) : (
             <div className="py-12 text-center text-white/40 italic">
               No data available for this category
@@ -207,7 +234,7 @@ export default function WatchTimeAnalyticsPage() {
                 • Average {isWatch ? 'viewing' : 'listening'} duration is <span className={isWatch ? 'text-orange-400 font-medium' : 'text-purple-400 font-medium'}>{formatTime(avgTime || 0)}</span> per session.
               </p>
               <p>
-                • Data is <span className="text-blue-400 font-medium font-mono text-xs underline">CRASH-RESILIENT</span>. Time is calculated from 15-second heartbeat deltas, ensuring accuracy even if the app or device crashes.
+                • Data is <span className="text-blue-400 font-medium font-mono text-xs underline">SERVER-SIDE</span>: Live TV and Radio durations are measured directly at the streaming edge across Web, Mobile, and Smart TV.
               </p>
               <p>
                 • {isWatch ? 'Video content (TV/VOD)' : 'Audio content (Radio)'} is tracked separately to provide a precise breakdown of how users interact with different media formats.

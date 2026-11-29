@@ -6,7 +6,7 @@ import { AnalyticsNav } from '@/app/components/AnalyticsNav';
 import { useAnalytics } from '@/lib/hooks/useAnalytics';
 
 export default function ImpressionsAnalyticsPage() {
-  const { data, isLoading, error, isFetching } = useAnalytics(30);
+  const { data, isLoading, error, isFetching } = useAnalytics({ days: 30 });
 
   if (isLoading) {
     return (

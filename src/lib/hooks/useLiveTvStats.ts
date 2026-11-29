@@ -15,6 +15,7 @@ export interface ViewerStat {
 export interface ViewerCountry {
   code: string;
   name: string;
+  country?: string;
   viewers: number;
 }
 
