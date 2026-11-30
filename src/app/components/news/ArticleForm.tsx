@@ -217,7 +217,9 @@ export default function ArticleForm({ articleId }: ArticleFormProps) {
             <Label>Category</Label>
             <Select value={catid} onValueChange={(v) => setCatid(v ?? "")}>
               <SelectTrigger>
-                <SelectValue placeholder="Select category">{categoryName}</SelectValue>
+                <SelectValue placeholder={categories.isLoading ? "Loading categories…" : "Select category"}>
+                  {categoryName || undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {categoryOptions(categories.data || []).map((c) => (
@@ -227,13 +229,27 @@ export default function ArticleForm({ articleId }: ArticleFormProps) {
                 ))}
               </SelectContent>
             </Select>
+            {categories.isError && (
+              <p className="text-xs text-red-400">
+                Failed to load categories.{" "}
+                <button
+                  type="button"
+                  onClick={() => categories.refetch()}
+                  className="underline hover:text-red-300"
+                >
+                  Retry
+                </button>
+              </p>
+            )}
           </div>
 
           <div className="space-y-2">
             <Label>Author</Label>
             <Select value={createdBy} onValueChange={(v) => setCreatedBy(v ?? "")}>
               <SelectTrigger>
-                <SelectValue placeholder="Select author">{authorName}</SelectValue>
+                <SelectValue placeholder={authors.isLoading ? "Loading authors…" : "Select author"}>
+                  {authorName || undefined}
+                </SelectValue>
               </SelectTrigger>
               <SelectContent>
                 {authors.data?.map((u) => (

@@ -5,7 +5,7 @@ import { useEditor, EditorContent } from "@tiptap/react"
 import StarterKit from "@tiptap/starter-kit"
 import Underline from "@tiptap/extension-underline"
 import Link from "@tiptap/extension-link"
-import Image from "@tiptap/extension-image"
+import { ArticleImage } from "@/app/components/news/ArticleImageExtension"
 import {
   Bold,
   Italic,
@@ -44,7 +44,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
       }),
       Underline,
       Link.configure({ openOnClick: false, autolink: true }),
-      Image.configure({ inline: false, allowBase64: false }),
+      ArticleImage.configure({ inline: false, allowBase64: false }),
     ],
     content: value || "",
     onUpdate: ({ editor }) => {
@@ -225,7 +225,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           <RemoveFormatting size={14} />
         </button>
       </div>
-      <EditorContent editor={editor} className="rt-content h-[350px] overflow-y-auto px-4 py-3 text-sm text-zinc-100" />
+      <EditorContent editor={editor} className="rt-content min-h-[380px] max-h-[650px] overflow-y-auto px-4 py-3 text-sm text-zinc-100" />
 
       <MediaLibraryDialog
         open={imageDialogOpen}
@@ -238,7 +238,8 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 
       <style>{`
         .rt-editor { color: #f4f4f5; }
-        .rt-editor .tiptap { outline: none; min-height: 100%; color: #f4f4f5; }
+        .rt-editor .tiptap { outline: none; min-height: 350px; color: #f4f4f5; }
+        .rt-editor .tiptap::after { content: ""; display: table; clear: both; }
         .rt-editor .tiptap p { margin: 0 0 0.75em; }
         .rt-editor .tiptap h1 { font-size: 1.5rem; font-weight: 700; margin: 0.5em 0; }
         .rt-editor .tiptap h2 { font-size: 1.25rem; font-weight: 700; margin: 0.5em 0; }
@@ -248,9 +249,9 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
         .rt-editor .tiptap blockquote { border-left: 3px solid rgba(255,255,255,0.3); padding-left: 0.75em; margin: 0 0 0.75em; color: rgba(244,244,245,0.85); font-style: italic; }
         .rt-editor .tiptap pre { background: rgba(255,255,255,0.08); border-radius: 6px; padding: 0.75em; font-family: monospace; font-size: 0.8rem; margin: 0 0 0.75em; overflow-x: auto; color: #f4f4f5; }
         .rt-editor .tiptap code { background: rgba(255,255,255,0.12); border-radius: 3px; padding: 0.1em 0.3em; font-family: monospace; font-size: 0.85em; }
-        .rt-editor .tiptap hr { border: none; border-top: 2px dashed rgba(255,255,255,0.25); margin: 1em 0; }
+        .rt-editor .tiptap hr { border: none; border-top: 2px dashed rgba(255,255,255,0.25); margin: 1em 0; clear: both; }
         .rt-editor .tiptap a { color: #60a5fa; text-decoration: underline; }
-        .rt-editor .tiptap img { max-width: 100%; height: auto; border-radius: 6px; margin: 0.5em 0; }
+        .rt-editor .tiptap img { max-width: 100%; height: auto; border-radius: 6px; }
         .rt-editor .tiptap p.is-editor-empty:first-child::before { content: attr(data-placeholder); color: rgba(255,255,255,0.35); float: left; height: 0; pointer-events: none; }
       `}</style>
     </div>
