@@ -293,7 +293,7 @@ export default function AnalyticsPage() {
                       Peak Viewing Hours (EAT · UTC+3)
                     </h2>
                     <p className="text-xs text-white/50 mt-1">
-                      Separate hourly audience patterns for Varnish Live TV and AzuraCast Salt FM Radio
+                      Separate hourly audience patterns for Live TV and Live Radio
                     </p>
                   </div>
                   <div className="flex bg-white/5 p-1 rounded-lg border border-white/10 self-start">
@@ -424,7 +424,7 @@ export default function AnalyticsPage() {
                     Station &amp; Session Performance
                   </h2>
                   <p className="text-xs text-white/50 mt-1">
-                    Clean breakdown across Varnish Live TV, AzuraCast Radio, On-Demand VOD, and playback session endings
+                    Clean breakdown across Live TV, Live Radio, On-Demand VOD, and playback session endings
                   </p>
                 </div>
 
@@ -465,7 +465,7 @@ export default function AnalyticsPage() {
                                 />
                               </div>
                               <div className="flex items-center justify-between text-[11px] text-white/50">
-                                <span>{st.type === 'radio' ? 'AzuraCast Radio' : st.type === 'ondemand' ? 'On-Demand VOD' : 'Varnish Live TV'}</span>
+                                <span>{st.type === 'radio' ? 'Live Radio' : st.type === 'ondemand' ? 'On-Demand VOD' : 'Live TV'}</span>
                                 <span>{formatDurationShort(st.time)} {st.type === 'radio' ? 'listened' : 'watched'}</span>
                               </div>
                             </div>

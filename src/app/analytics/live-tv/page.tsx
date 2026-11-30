@@ -333,7 +333,7 @@ export default function LiveTvStatsPage() {
           </h1>
           <p className="text-white/60 flex items-center gap-2">
             <Activity size={16} />
-            Real-time 1:1 concurrent viewers from Varnish (30s window). CGNAT & Office Wi-Fi immune.
+            Real-time 1:1 concurrent Live TV viewers (30s window). CGNAT & Office Wi-Fi immune.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -378,7 +378,7 @@ export default function LiveTvStatsPage() {
       <div className="grid gap-4 grid-cols-1 sm:grid-cols-2 lg:grid-cols-4">
         <StatCard
           icon={Users}
-          label="Live Viewers (Varnish 30s)"
+          label="Live TV Viewers (30s)"
           value={liveData?.viewers ?? liveData?.total_connections ?? '—'}
           subtitle={`Salt TV One: ${liveData?.streams?.['tv1/stream'] ?? liveData?.streams?.['stream'] ?? 0} · Salt TV Two: ${liveData?.streams?.['tv2/live'] ?? liveData?.streams?.['stream2'] ?? 0}`}
           color="red"
@@ -402,7 +402,7 @@ export default function LiveTvStatsPage() {
           subtitle={
             peakData?.peak_time
               ? `Max concurrent in 60m window`
-              : 'Live Varnish 30s Peak'
+              : 'Live TV 30s Peak'
           }
           color="orange"
         />
@@ -505,7 +505,7 @@ export default function LiveTvStatsPage() {
 
           <div className="mt-4 pt-3 border-t border-white/10">
             <p className="text-xs text-white/40">
-              Varnish 30s sliding window · Tap pie chart for details
+              Live TV 30s sliding window · Tap pie chart for details
             </p>
           </div>
         </div>
@@ -744,7 +744,7 @@ export default function LiveTvStatsPage() {
                   </span>
                 </h3>
                 <p className="text-xs text-white/50 mt-1">
-                  Real-time 30-second Varnish window classified by client User-Agent (refreshes every 5s)
+                  Real-time 30-second Live TV window classified by client User-Agent (refreshes every 5s)
                 </p>
               </div>
               <button

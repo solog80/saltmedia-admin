@@ -3,12 +3,15 @@ import type { NextRequest } from "next/server";
 export const STAFF_ROLES = ["admin", "editor", "moderator"] as const;
 export type StaffRole = (typeof STAFF_ROLES)[number];
 
-/** Decodes the Firebase ID token stored in the httpOnly cookie and returns its role claim. */
+/** Decodes the Firebase session/ID token stored in the httpOnly cookie and returns its role claim if unexpired. */
 export function roleFromCookieValue(token?: string): string | null {
   if (!token) return null;
   try {
     const payload = token.split(".")[1];
     const decoded = JSON.parse(Buffer.from(payload, "base64url").toString());
+    if (typeof decoded?.exp === "number" && decoded.exp * 1000 <= Date.now()) {
+      return null;
+    }
     return (decoded?.role as string) ?? null;
   } catch {
     return null;

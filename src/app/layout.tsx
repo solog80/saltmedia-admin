@@ -57,6 +57,9 @@ async function getRoleFromCookie(): Promise<string | null> {
     if (!token) return null;
     const payload = token.split('.')[1];
     const decoded = JSON.parse(Buffer.from(payload, 'base64url').toString());
+    if (typeof decoded?.exp === 'number' && decoded.exp * 1000 <= Date.now()) {
+      return null;
+    }
     return (decoded?.role as string) ?? null;
   } catch {
     return null;

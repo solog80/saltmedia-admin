@@ -72,36 +72,10 @@ export default function ProgramChatPage() {
     return () => document.removeEventListener('fullscreenchange', onChange);
   }, []);
 
-  // Re-sync the httpOnly firebaseToken cookie with a fresh ID token, then return
-  // true. Called when a request 403s because the cookie holds an expired token
-  // (cold open, or after the machine wakes from sleep).
-  const refreshSessionCookie = useCallback(async (): Promise<boolean> => {
-    try {
-      const fresh = await user?.getIdToken(true);
-      if (!fresh) return false;
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken: fresh }),
-      });
-      return res.ok;
-    } catch {
-      return false;
-    }
-  }, [user]);
-
-  // Fetch with one automatic retry after refreshing the session cookie when the
-  // first attempt comes back unauthorized (403).
+  // Session cookie refresh & 401/403 retry is handled globally by AuthProvider.
   const authFetch = useCallback(
-    async (path: string, init?: RequestInit) => {
-      let res = await fetch(path, { cache: 'no-store', ...init });
-      if (res.status === 403) {
-        const refreshed = await refreshSessionCookie();
-        if (refreshed) res = await fetch(path, { cache: 'no-store', ...init });
-      }
-      return res;
-    },
-    [refreshSessionCookie]
+    (path: string, init?: RequestInit) => fetch(path, { cache: 'no-store', ...init }),
+    []
   );
 
   const loadShows = useCallback(async () => {

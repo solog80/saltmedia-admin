@@ -1,47 +1,52 @@
 import { NextRequest, NextResponse } from 'next/server';
-import admin from 'firebase-admin';
-
-if (!admin.apps.length) {
-  admin.initializeApp({
-    credential: admin.credential.cert({
-      projectId: process.env.FIREBASE_PROJECT_ID,
-      clientEmail: process.env.FIREBASE_CLIENT_EMAIL,
-      privateKey: process.env.FIREBASE_PRIVATE_KEY?.replace(/\\n/g, '\n'),
-    }),
-  });
-}
+import {
+  firebaseAdmin,
+  SESSION_COOKIE_EXPIRES_IN_MS,
+  SESSION_COOKIE_MAX_AGE_SECONDS,
+} from '@/lib/firebaseAdmin';
 
 export async function POST(req: NextRequest) {
   try {
     const { idToken } = await req.json();
     if (!idToken) {
-      console.log('API login: No token provided');
       return NextResponse.json({ message: 'No token provided' }, { status: 400 });
     }
 
-    console.log('API login: Verifying ID token...');
-    const decoded = await admin.auth().verifyIdToken(idToken);
-    console.log('API login: Token verified, uid:', decoded.uid, 'role:', decoded.role);
-
-    const role = decoded.role;
+    const decoded = await firebaseAdmin.auth().verifyIdToken(idToken);
+    const role = decoded.role as string | undefined;
 
     if (role !== 'admin' && role !== 'moderator' && role !== 'editor') {
-      console.log('API login: Unauthorized role:', role);
-      return NextResponse.json({ message: 'Unauthorized - user role is not admin, moderator or editor', role: role || 'none' }, { status: 403 });
+      return NextResponse.json(
+        { message: 'Unauthorized - user role is not admin, moderator or editor', role: role || 'none' },
+        { status: 403 }
+      );
+    }
+
+    // Mint a 14-day Firebase session cookie instead of storing the 1-hour ID token,
+    // so long-open tabs and returning sessions do not hit Unauthorized after 60 minutes.
+    let cookieValue = idToken;
+    let maxAge = 60 * 60; // fallback to 1h if session cookie creation fails
+    try {
+      cookieValue = await firebaseAdmin
+        .auth()
+        .createSessionCookie(idToken, { expiresIn: SESSION_COOKIE_EXPIRES_IN_MS });
+      maxAge = SESSION_COOKIE_MAX_AGE_SECONDS;
+    } catch (sessionErr: any) {
+      console.warn('API login: createSessionCookie failed, falling back to ID token:', sessionErr?.message);
     }
 
     const response = NextResponse.json({ message: 'Login successful', role });
-    response.cookies.set('firebaseToken', idToken, {
+    response.cookies.set('firebaseToken', cookieValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',
       sameSite: 'lax',
-      maxAge: 60 * 60 * 24,
+      maxAge,
       path: '/',
     });
-    console.log('API login: Cookie set, returning success');
     return response;
   } catch (error: any) {
-    console.error('API login error:', error.message, error.stack);
-    return NextResponse.json({ message: 'Server error: ' + error.message }, { status: 500 });
+    console.error('API login error:', error?.message);
+    const status = error?.code?.startsWith?.('auth/') ? 401 : 500;
+    return NextResponse.json({ message: error?.message || 'Login failed' }, { status });
   }
 }

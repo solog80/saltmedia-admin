@@ -151,7 +151,7 @@ export default function WatchTimeAnalyticsPage() {
         <div className="frosted-glass p-6 border border-blue-500/30">
           <p className="text-sm text-white/60 mb-2">Tracking Source</p>
           <div className="flex items-center gap-2">
-            <p className="text-3xl font-bold text-blue-400">{isWatch ? 'Live TV + VOD' : 'AzuraCast'}</p>
+            <p className="text-3xl font-bold text-blue-400">{isWatch ? 'Live TV + VOD' : 'Live Radio'}</p>
             <span className="text-[10px] bg-blue-500/20 text-blue-300 px-2 py-1 rounded-full uppercase font-bold tracking-wider">Web + App</span>
           </div>
           <p className="text-xs text-white/40 mt-2">
