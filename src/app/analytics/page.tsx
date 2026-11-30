@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   BarChart3,
   Eye,
@@ -31,6 +31,15 @@ const formatTime = (seconds: number) => {
     return `${h.toString().padStart(2, '0')}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
   }
   return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`;
+};
+
+const formatDurationShort = (seconds: number) => {
+  if (!seconds || seconds <= 0) return '0m';
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  if (h >= 100) return `${h.toLocaleString()}h`;
+  if (h > 0) return m > 0 ? `${h}h ${m}m` : `${h}h`;
+  return `${Math.max(1, m)}m`;
 };
 
 const getContentTypeIcon = (type: string) => {
@@ -133,6 +142,15 @@ export default function AnalyticsPage() {
     );
   };
 
+  useEffect(() => {
+    if (!isModalOpen) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setIsModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isModalOpen]);
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-screen">
@@ -162,52 +180,242 @@ export default function AnalyticsPage() {
   }
 
   const stationPerformanceData = (data?.stationPerformance || [])
-    .map((station: any) => ({ name: station.name, value: station.views }))
-    .sort((a: any, b: any) => b.value - a.value);
+    .filter((s: any) => s?.name && s.name !== 'Other')
+    .map((station: any) => ({
+      name: station.name as string,
+      type: (station.type as string) || (station.name === 'Salt FM' ? 'radio' : station.name.includes('VOD') ? 'ondemand' : 'tv'),
+      views: Number(station.views || 0),
+      time: Number(station.time || 0),
+    }))
+    .sort((a: any, b: any) => b.views - a.views);
+  const totalStationViews = stationPerformanceData.reduce((acc: number, s: any) => acc + s.views, 0);
+  const maxStationViews = Math.max(...stationPerformanceData.map((s: any) => s.views), 1);
 
   const sessionEndReasonsData = (data?.sessionEndReasonsDetailed || [])
-    .map((reason: any) => ({ name: reason.reason.replace('_', ' '), value: reason.count }))
+    .map((reason: any) => ({
+      raw: String(reason.reason || 'unknown'),
+      name: String(reason.reason || 'unknown').replace(/_/g, ' '),
+      value: Number(reason.count || 0),
+    }))
     .sort((a: any, b: any) => b.value - a.value);
+  const totalEndReasons = sessionEndReasonsData.reduce((acc: number, r: any) => acc + r.value, 0);
 
-  const peakViewingHoursData = Array.from({ length: 24 }, (_, i) => {
-    const hourData = data?.peakViewingHours.find((h: any) => h.hour === i);
-    return { name: `${i}:00`, value: hourData ? hourData.views : 0 };
+  // Convert UTC hours (0..23) to EAT (UTC+3) chronologically 00:00 -> 23:00
+  const peakViewingHoursData = Array.from({ length: 24 }, (_, eatHour) => {
+    const utcHour = (eatHour + 21) % 24;
+    const hourData = (data?.peakViewingHours || []).find((h: any) => h.hour === utcHour);
+    const avg = hourData ? Number(hourData.views || 0) : 0;
+    const peak = hourData && hourData.peak !== undefined ? Number(hourData.peak || 0) : avg;
+    const tvAvg = hourData ? Number(hourData.tvAvg || 0) : 0;
+    const radioAvg = hourData ? Number(hourData.radioAvg || 0) : 0;
+    return {
+      eatHour,
+      name: `${eatHour.toString().padStart(2, '0')}:00`,
+      value: avg,
+      peak,
+      tvAvg,
+      radioAvg,
+    };
   });
+
+  const top10PeakHours = [...peakViewingHoursData]
+    .filter((h) => h.value > 0 || h.peak > 0)
+    .sort((a, b) => (b.value !== a.value ? b.value - a.value : b.peak - a.peak))
+    .slice(0, 10);
+  const maxTopHourAvg = Math.max(...top10PeakHours.map((h) => h.value), 1);
 
   return (
     <div className="space-y-6 p-6">
       {isModalOpen && (
-        <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4">
-          <div className="frosted-glass border border-white/20 p-6 rounded-lg w-full max-w-4xl relative">
-            <button 
+        <div
+          className="fixed inset-0 bg-black/80 backdrop-blur-sm flex items-center justify-center z-50 p-4"
+          onClick={() => setIsModalOpen(false)}
+        >
+          <div
+            className="frosted-glass border border-white/20 p-6 rounded-lg w-full max-w-5xl max-h-[88vh] overflow-y-auto relative custom-scrollbar"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
               onClick={() => setIsModalOpen(false)}
-              className="absolute top-4 right-4 text-white/50 hover:text-white"
+              className="absolute top-4 right-4 p-1.5 rounded-lg text-white/50 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              aria-label="Close modal"
             >
-              <X size={24} />
+              <X size={20} />
             </button>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {modalContent === 'station' && (
-                <SimpleLineChart 
-                  data={stationPerformanceData}
-                  title="Station Performance (by Views)"
-                  lines={[{ dataKey: 'value', color: '#3b82f6', gradientId: 'stationGradient', label: 'Views' }]}
-                />
-              )}
-              {modalContent === 'session' && (
-                <SimpleLineChart 
-                  data={sessionEndReasonsData}
-                  title="Session End Reasons"
-                  lines={[{ dataKey: 'value', color: '#8b5cf6', gradientId: 'sessionGradient', label: 'Sessions' }]}
-                />
-              )}
-               {modalContent === 'peak' && (
-                <SimpleLineChart 
-                  data={peakViewingHoursData}
-                  title="Peak Viewing Hours (UTC)"
-                  lines={[{ dataKey: 'value', color: '#f59e0b', gradientId: 'peakGradient', label: 'Views' }]}
-                />
-              )}
-            </div>
+
+            {modalContent === 'peak' && (
+              <div className="space-y-4">
+                <div className="pr-8">
+                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                    <LineChartIcon size={20} className="text-amber-400" />
+                    Peak Viewing Hours (EAT · UTC+3)
+                  </h2>
+                  <p className="text-xs text-white/50 mt-1">
+                    Average &amp; peak concurrent audience by hour of day from Varnish Live TV + AzuraCast Radio
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 pt-2">
+                  <div className="lg:col-span-3 rounded-lg border border-white/10 bg-white/5 p-4">
+                    <SimpleLineChart
+                      data={peakViewingHoursData}
+                      title="24-Hour Audience Curve (EAT)"
+                      lines={[
+                        { dataKey: 'value', color: '#f59e0b', gradientId: 'peakAvgGradient', label: 'Avg Audience' },
+                        { dataKey: 'peak', color: '#3b82f6', gradientId: 'peakMaxGradient', label: 'Peak Audience' },
+                      ]}
+                    />
+                  </div>
+
+                  <div className="lg:col-span-2 rounded-lg border border-white/10 bg-white/5 p-4 flex flex-col">
+                    <h3 className="text-sm font-semibold text-white mb-3 flex items-center justify-between">
+                      <span>Top 10 Peak Hours (EAT)</span>
+                      <span className="text-[11px] font-normal text-white/50">Avg · Peak</span>
+                    </h3>
+                    {top10PeakHours.length > 0 ? (
+                      <div className="space-y-2.5 overflow-y-auto max-h-72 pr-1 custom-scrollbar">
+                        {top10PeakHours.map((h, idx) => (
+                          <div key={h.eatHour} className="space-y-1">
+                            <div className="flex items-center justify-between text-xs gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className={`w-5 text-right font-bold ${idx < 3 ? 'text-amber-400' : 'text-white/40'}`}>
+                                  #{idx + 1}
+                                </span>
+                                <span className="font-semibold text-white">{h.name} EAT</span>
+                                {(h.tvAvg > 0 || h.radioAvg > 0) && (
+                                  <span className="text-[10px] text-white/45 truncate">
+                                    TV {h.tvAvg} · Radio {h.radioAvg}
+                                  </span>
+                                )}
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <span className="font-semibold text-amber-300">{h.value.toLocaleString()}</span>
+                                <span className="text-white/40 ml-1.5">({h.peak.toLocaleString()} pk)</span>
+                              </div>
+                            </div>
+                            <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+                              <div
+                                className={`h-full rounded-full ${idx < 3 ? 'bg-amber-400' : 'bg-blue-400/80'}`}
+                                style={{ width: `${Math.min(100, (h.value / maxTopHourAvg) * 100)}%` }}
+                              />
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-xs text-white/40">No hourly audience data in this date range.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {(modalContent === 'station' || modalContent === 'session') && (
+              <div className="space-y-4">
+                <div className="pr-8">
+                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                    <BarChart3 size={20} className="text-orange-400" />
+                    Station &amp; Session Performance
+                  </h2>
+                  <p className="text-xs text-white/50 mt-1">
+                    Clean breakdown across Varnish Live TV, AzuraCast Radio, On-Demand VOD, and playback session endings
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 pt-2">
+                  <div className="rounded-lg border border-white/10 bg-white/5 p-5 space-y-4">
+                    <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                      <Tv size={16} className="text-blue-400" />
+                      Station Performance (by Views / Sessions)
+                    </h3>
+                    {stationPerformanceData.length > 0 ? (
+                      <div className="space-y-4">
+                        {stationPerformanceData.map((st: any) => {
+                          const share = totalStationViews > 0 ? ((st.views / totalStationViews) * 100).toFixed(1) : '0.0';
+                          const barColor =
+                            st.type === 'radio'
+                              ? 'bg-purple-500'
+                              : st.type === 'ondemand'
+                                ? 'bg-pink-500'
+                                : st.name === 'Salt TV Two'
+                                  ? 'bg-cyan-400'
+                                  : 'bg-blue-500';
+                          return (
+                            <div key={st.name} className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-sm">
+                                <span className="flex items-center gap-2 font-medium text-white truncate">
+                                  {getContentTypeIcon(st.type)}
+                                  {st.name}
+                                </span>
+                                <span className="shrink-0 font-semibold text-white">
+                                  {st.views.toLocaleString()}{' '}
+                                  <span className="text-xs font-normal text-white/50">({share}%)</span>
+                                </span>
+                              </div>
+                              <div className="h-2.5 bg-white/5 rounded-full overflow-hidden border border-white/10">
+                                <div
+                                  className={`h-full ${barColor} rounded-full transition-all`}
+                                  style={{ width: `${Math.min(100, (st.views / maxStationViews) * 100)}%` }}
+                                />
+                              </div>
+                              <div className="flex items-center justify-between text-[11px] text-white/50">
+                                <span>{st.type === 'radio' ? 'AzuraCast Radio' : st.type === 'ondemand' ? 'On-Demand VOD' : 'Varnish Live TV'}</span>
+                                <span>{formatDurationShort(st.time)} {st.type === 'radio' ? 'listened' : 'watched'}</span>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-white/40">No station performance data in this date range.</p>
+                    )}
+                  </div>
+
+                  <div className="rounded-lg border border-white/10 bg-white/5 p-5 space-y-4">
+                    <h3 className="text-base font-semibold text-white flex items-center gap-2">
+                      <Activity size={16} className="text-purple-400" />
+                      Session End Reasons
+                    </h3>
+                    {sessionEndReasonsData.length > 0 ? (
+                      <div className="space-y-4">
+                        {sessionEndReasonsData.map((r: any) => {
+                          const pct = totalEndReasons > 0 ? ((r.value / totalEndReasons) * 100).toFixed(1) : '0.0';
+                          const barColor =
+                            r.raw === 'stream_ended'
+                              ? 'bg-cyan-400'
+                              : r.raw === 'program_changed'
+                                ? 'bg-purple-400'
+                                : r.raw === 'switched_content'
+                                  ? 'bg-amber-400'
+                                  : r.raw === 'completed'
+                                    ? 'bg-emerald-400'
+                                    : 'bg-blue-400';
+                          return (
+                            <div key={r.raw} className="space-y-1.5">
+                              <div className="flex items-center justify-between gap-2 text-sm">
+                                <span className="font-medium text-white capitalize">{r.name}</span>
+                                <span className="shrink-0 font-semibold text-white">
+                                  {r.value.toLocaleString()}{' '}
+                                  <span className="text-xs font-normal text-white/50">({pct}%)</span>
+                                </span>
+                              </div>
+                              <div className="h-2.5 bg-white/5 rounded-full overflow-hidden border border-white/10">
+                                <div
+                                  className={`h-full ${barColor} rounded-full transition-all`}
+                                  style={{ width: `${Math.min(100, Number(pct))}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ) : (
+                      <p className="text-sm text-white/40">No session end data in this date range.</p>
+                    )}
+                  </div>
+                </div>
+              </div>
+            )}
           </div>
         </div>
       )}

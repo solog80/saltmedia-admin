@@ -31,6 +31,9 @@ import {
   aggregateViewerByShow,
   aggregateViewerByShowAndStream,
   showTrendSeries,
+  showTrendSeriesForWindow,
+  findCurrentAiringShow,
+  formatShowDuration,
   autoBucketMinutes,
   getStreamKey,
   getStationForStream,
@@ -204,6 +207,7 @@ const BarRow = ({
 
 export default function LiveTvStatsPage() {
   const [historyMinutes, setHistoryMinutes] = useState(60);
+  const [trendMode, setTrendMode] = useState<'tv1' | 'tv2' | 'window'>('tv1');
   const [showClientsModal, setShowClientsModal] = useState(false);
 
   useEffect(() => {
@@ -215,11 +219,30 @@ export default function LiveTvStatsPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [showClientsModal]);
 
+  const { data: epgResponse, isLoading: epgLoading } = useEPGData();
+  const tvEpg = (epgResponse?.data?.tv || {}) as Record<
+    string,
+    { programs: { programName: string; startTime: string; endTime: string; days: string }[] }
+  >;
+  const tv1Airing = findCurrentAiringShow(tvEpg, 'Salt TV One');
+  const tv2Airing = findCurrentAiringShow(tvEpg, 'Salt TV Two');
+  const activeAiringShow =
+    trendMode === 'tv1'
+      ? (tv1Airing || tv2Airing)
+      : trendMode === 'tv2'
+        ? (tv2Airing || tv1Airing)
+        : null;
+
+  // Ensure we fetch enough history to cover the entire airing show from its start
+  const showFetchMinutes = activeAiringShow
+    ? Math.min(1440, Math.max(60, activeAiringShow.durationMinutes + 10))
+    : historyMinutes;
+  const effectiveHistoryMinutes = Math.max(historyMinutes, showFetchMinutes);
+
   const live = useLiveViewers(5);
   const livePeak = useLivePeak(60);
-  const history = useViewerStats(historyMinutes);
+  const history = useViewerStats(effectiveHistoryMinutes);
   const countries = useViewerCountries(historyMinutes);
-  const { data: epgResponse, isLoading: epgLoading } = useEPGData();
 
   const isLoading = live.isLoading || livePeak.isLoading || history.isLoading || epgLoading;
   const error = live.error || livePeak.error;
@@ -242,19 +265,29 @@ export default function LiveTvStatsPage() {
   const maxCity = Math.max(...(countries.data?.cities || []).map((c) => c.viewers), 1);
   const maxIsp = Math.max(...(countries.data?.isps || []).map((i) => i.viewers), 1);
 
-  const tvEpg = (epgResponse?.data?.tv || {}) as Record<
-    string,
-    { programs: { programName: string; startTime: string; endTime: string; days: string }[] }
-  >;
   const showMapped = history.data ? mapViewerStatsToShows(history.data, tvEpg) : [];
-  const bucket = autoBucketMinutes(historyMinutes);
-  const showTrend = showTrendSeries(showMapped, bucket);
-  const showStreamAggregates = aggregateViewerByShowAndStream(showMapped);
+  const windowCutoffMs = Date.now() - historyMinutes * 60_000;
+  const windowShowMapped = showMapped.filter((r) => new Date(r.minute).getTime() >= windowCutoffMs);
+  const usingAiringShow = trendMode !== 'window' && activeAiringShow !== null;
+  const bucket = usingAiringShow ? 5 : autoBucketMinutes(historyMinutes);
+  const showTrend = usingAiringShow && activeAiringShow
+    ? showTrendSeriesForWindow(
+        showMapped,
+        activeAiringShow.startMs,
+        activeAiringShow.endMs,
+        5,
+        activeAiringShow.show
+      )
+    : showTrendSeries(windowShowMapped, bucket);
+  const trendTitle = usingAiringShow && activeAiringShow
+    ? `Viewer Trend: ${activeAiringShow.show} (${activeAiringShow.startLocal} – ${activeAiringShow.endLocal} · ${formatShowDuration(activeAiringShow.durationMinutes)} · 5-min avg)`
+    : `Viewer Trend by Show (last ${historyMinutes} min · ${bucket}-min avg)`;
+  const showStreamAggregates = aggregateViewerByShowAndStream(windowShowMapped);
   const maxShowStream = Math.max(
     ...showStreamAggregates.map((s) => s.stream1Viewers + s.stream2Viewers),
     1
   );
-  const showAggregates = aggregateViewerByShow(showMapped);
+  const showAggregates = aggregateViewerByShow(windowShowMapped);
   const maxShow = Math.max(...showAggregates.map((s) => s.totalViewers), 1);
 
   const streamLabels = liveData
@@ -312,7 +345,10 @@ export default function LiveTvStatsPage() {
           )}
           <select
             value={historyMinutes}
-            onChange={(e) => setHistoryMinutes(Number(e.target.value))}
+            onChange={(e) => {
+              setHistoryMinutes(Number(e.target.value));
+              setTrendMode('window');
+            }}
             className="bg-white/5 border border-white/10 text-white text-sm rounded-lg px-3 py-2 outline-none"
           >
             <option value={15}>Last 15 min</option>
@@ -545,16 +581,59 @@ export default function LiveTvStatsPage() {
 
       <div className="grid gap-4 grid-cols-1 lg:grid-cols-3">
         <div className="frosted-glass p-6 border border-white/10 rounded-lg lg:col-span-2">
+          <div className="flex items-center justify-between flex-wrap gap-2 mb-3">
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {tv1Airing && (
+                <button
+                  type="button"
+                  onClick={() => setTrendMode('tv1')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                    trendMode === 'tv1'
+                      ? 'bg-blue-500/20 text-blue-300 border-blue-400/40'
+                      : 'bg-white/5 text-white/60 border-white/10 hover:text-white'
+                  }`}
+                >
+                  TV One: {tv1Airing.show} ({formatShowDuration(tv1Airing.durationMinutes)})
+                </button>
+              )}
+              {tv2Airing && (
+                <button
+                  type="button"
+                  onClick={() => setTrendMode('tv2')}
+                  className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                    trendMode === 'tv2'
+                      ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/40'
+                      : 'bg-white/5 text-white/60 border-white/10 hover:text-white'
+                  }`}
+                >
+                  TV Two: {tv2Airing.show} ({formatShowDuration(tv2Airing.durationMinutes)})
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => setTrendMode('window')}
+                className={`px-2.5 py-1 rounded-md text-xs font-medium border transition-colors cursor-pointer ${
+                  !usingAiringShow
+                    ? 'bg-white/15 text-white border-white/30'
+                    : 'bg-white/5 text-white/60 border-white/10 hover:text-white'
+                }`}
+              >
+                Window ({historyMinutes}m)
+              </button>
+            </div>
+          </div>
           <SimpleLineChart
             data={showTrend.length ? showTrend : historySeries}
-            title={`Viewer Trend by Show (last ${historyMinutes} min · ${bucket}-min avg)`}
+            title={trendTitle}
             lines={[
               { dataKey: 'viewers', color: '#3b82f6', gradientId: 'viewerTrendGradient', label: 'Avg viewers (Total)' },
               { dataKey: 'peak', color: '#f97316', gradientId: 'viewerPeakGradient', label: 'Peak viewers' },
             ]}
           />
           <p className="text-xs text-white/40 mt-2">
-            Each point is the {bucket}-minute combined average across Salt TV One &amp; Two. Hover to see individual channel and program details.
+            {usingAiringShow && activeAiringShow
+              ? `Following ${activeAiringShow.station}'s airing schedule (${activeAiringShow.startLocal} – ${activeAiringShow.endLocal}) in 5-minute averages. Hover any point for channel and program details.`
+              : `Each point is the ${bucket}-minute combined average across Salt TV One & Two. Hover to see individual channel and program details.`}
           </p>
         </div>
         <div className="frosted-glass p-6 border border-white/10 rounded-lg">

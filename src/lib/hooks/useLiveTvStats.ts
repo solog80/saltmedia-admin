@@ -358,13 +358,244 @@ export const aggregateViewerByShowAndStream = (
 export interface TrendPoint {
   name: string;
   show: string;
-  viewers: number;
-  peak: number;
-  stream1Viewers?: number;
-  stream2Viewers?: number;
+  viewers: number | null;
+  peak: number | null;
+  stream1Viewers?: number | null;
+  stream2Viewers?: number | null;
   stream1Show?: string;
   stream2Show?: string;
+  isFuture?: boolean;
 }
+
+export interface AiringShowWindow {
+  station: 'Salt TV One' | 'Salt TV Two';
+  streamKey: 'stream' | 'stream2';
+  show: string;
+  startMs: number;
+  endMs: number;
+  durationMinutes: number;
+  startUtc: string;
+  endUtc: string;
+  startLocal: string;
+  endLocal: string;
+}
+
+export const formatShowDuration = (minutes: number): string => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h > 0 && m > 0) return `${h}h ${m}m`;
+  if (h > 0) return `${h}h`;
+  return `${m}m`;
+};
+
+// Resolve the currently airing EPG show and its exact UTC start/end timestamps
+// for the given station ("Salt TV One" or "Salt TV Two").
+export const findCurrentAiringShow = (
+  tv: Record<string, { programs: EPGProgram[] }>,
+  station: 'Salt TV One' | 'Salt TV Two',
+  now: Date = new Date()
+): AiringShowWindow | null => {
+  if (!tv) return null;
+  const normalizedTv: Record<string, { programs: EPGProgram[] }> = {};
+  for (const [k, v] of Object.entries(tv)) {
+    normalizedTv[k] = v;
+    normalizedTv[k.toLowerCase()] = v;
+    normalizedTv[k.toLowerCase().replace(/\s+/g, '_')] = v;
+    normalizedTv[k.toLowerCase().replace(/_/g, ' ')] = v;
+  }
+
+  const stationData =
+    normalizedTv[station] ||
+    normalizedTv[station.toLowerCase()] ||
+    normalizedTv[station.toLowerCase().replace(/\s+/g, '_')];
+  const programs = stationData?.programs || [];
+  if (!programs.length) return null;
+
+  const targetDay = DAY_NAMES[now.getUTCDay()];
+  const yesterdayDay = DAY_NAMES[(now.getUTCDay() + 6) % 7];
+  const targetMinutes = now.getUTCHours() * 60 + now.getUTCMinutes();
+  const dayStartUtcMs = Date.UTC(
+    now.getUTCFullYear(),
+    now.getUTCMonth(),
+    now.getUTCDate()
+  );
+
+  for (const p of programs) {
+    const startMin = parseTimeToMinutes(p.startTime);
+    let endMin = parseTimeToMinutes(p.endTime);
+    if (startMin === null || endMin === null) continue;
+    if (endMin === 0 && startMin > 0) endMin = 1440;
+
+    const daysList = p.days
+      ? p.days.split(',').map((d) => d.trim().toLowerCase())
+      : [];
+    const isToday =
+      daysList.length === 0 || daysList.includes(targetDay.toLowerCase());
+    const isYesterday = daysList.includes(yesterdayDay.toLowerCase());
+
+    let startMs: number | null = null;
+    let endMs: number | null = null;
+
+    if (endMin > startMin) {
+      if (isToday && targetMinutes >= startMin && targetMinutes < endMin) {
+        startMs = dayStartUtcMs + startMin * 60_000;
+        endMs = dayStartUtcMs + endMin * 60_000;
+      }
+    } else if (endMin < startMin) {
+      if (isToday && targetMinutes >= startMin) {
+        startMs = dayStartUtcMs + startMin * 60_000;
+        endMs = dayStartUtcMs + (1440 + endMin) * 60_000;
+      } else if (isYesterday && targetMinutes < endMin) {
+        startMs = dayStartUtcMs - (1440 - startMin) * 60_000;
+        endMs = dayStartUtcMs + endMin * 60_000;
+      }
+    } else if (isToday) {
+      startMs = dayStartUtcMs;
+      endMs = dayStartUtcMs + 1440 * 60_000;
+    }
+
+    if (startMs !== null && endMs !== null && endMs > startMs) {
+      return {
+        station,
+        streamKey: station === 'Salt TV Two' ? 'stream2' : 'stream',
+        show: p.programName,
+        startMs,
+        endMs,
+        durationMinutes: Math.max(5, Math.round((endMs - startMs) / 60_000)),
+        startUtc: p.startTime,
+        endUtc: p.endTime,
+        startLocal: utcToLocal(p.startTime),
+        endLocal: utcToLocal(p.endTime),
+      };
+    }
+  }
+  return null;
+};
+
+// Build a full airing-show timeline from `startMs` to `endMs` using fixed
+// `bucketMinutes` (default 5-min averages). Elapsed buckets plot real averages
+// & peaks; future buckets stay null so the chart spans the entire show length.
+export const showTrendSeriesForWindow = (
+  rows: ShowViewerStat[],
+  startMs: number,
+  endMs: number,
+  bucketMinutes = 5,
+  fallbackShow = 'Live Broadcast',
+  nowMs: number = Date.now()
+): TrendPoint[] => {
+  const bucketMs = bucketMinutes * 60_000;
+  const minuteViewers = new Map<
+    string,
+    {
+      time: number;
+      stream1: number;
+      stream2: number;
+      stream1Show?: string;
+      stream2Show?: string;
+    }
+  >();
+
+  rows.forEach((r) => {
+    const t = new Date(r.minute).getTime();
+    if (isNaN(t) || t < startMs || t >= endMs) return;
+    const existing = minuteViewers.get(r.minute) || {
+      time: t,
+      stream1: 0,
+      stream2: 0,
+      stream1Show: undefined,
+      stream2Show: undefined,
+    };
+    if (r.stream === 'stream') {
+      existing.stream1 = r.viewers;
+      if (r.show && r.show !== 'Off-Air / Unknown') existing.stream1Show = r.show;
+    } else if (r.stream === 'stream2') {
+      existing.stream2 = r.viewers;
+      if (r.show && r.show !== 'Off-Air / Unknown') existing.stream2Show = r.show;
+    } else {
+      existing.stream1 = existing.stream1 || r.viewers;
+      if (r.show && r.show !== 'Off-Air / Unknown') existing.stream1Show = r.show;
+    }
+    minuteViewers.set(r.minute, existing);
+  });
+
+  const bySlot = new Map<
+    number,
+    {
+      minuteCount: number;
+      totalSum: number;
+      stream1Sum: number;
+      stream2Sum: number;
+      stream1Shows: Set<string>;
+      stream2Shows: Set<string>;
+      peak: number;
+    }
+  >();
+
+  minuteViewers.forEach((m) => {
+    const slotIdx = Math.floor((m.time - startMs) / bucketMs);
+    const slotTime = startMs + slotIdx * bucketMs;
+    const totalMin = m.stream1 + m.stream2;
+    const existing = bySlot.get(slotTime);
+    if (existing) {
+      existing.minuteCount += 1;
+      existing.totalSum += totalMin;
+      existing.stream1Sum += m.stream1;
+      existing.stream2Sum += m.stream2;
+      if (m.stream1Show) existing.stream1Shows.add(m.stream1Show);
+      if (m.stream2Show) existing.stream2Shows.add(m.stream2Show);
+      if (totalMin > existing.peak) existing.peak = totalMin;
+    } else {
+      const s1Shows = new Set<string>();
+      if (m.stream1Show) s1Shows.add(m.stream1Show);
+      const s2Shows = new Set<string>();
+      if (m.stream2Show) s2Shows.add(m.stream2Show);
+      bySlot.set(slotTime, {
+        minuteCount: 1,
+        totalSum: totalMin,
+        stream1Sum: m.stream1,
+        stream2Sum: m.stream2,
+        stream1Shows: s1Shows,
+        stream2Shows: s2Shows,
+        peak: totalMin,
+      });
+    }
+  });
+
+  const points: TrendPoint[] = [];
+  for (let t = startMs; t < endMs; t += bucketMs) {
+    const label = new Date(t).toLocaleTimeString([], {
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+    const isFuture = t > nowMs;
+    const e = bySlot.get(t);
+    if (!e || isFuture) {
+      points.push({
+        name: label,
+        show: fallbackShow,
+        viewers: null,
+        peak: null,
+        isFuture,
+      });
+      continue;
+    }
+    const allShows = new Set<string>();
+    e.stream1Shows.forEach((sh) => allShows.add(sh));
+    e.stream2Shows.forEach((sh) => allShows.add(sh));
+    points.push({
+      name: label,
+      show: allShows.size > 0 ? Array.from(allShows).join(' · ') : fallbackShow,
+      viewers: e.minuteCount ? Math.round(e.totalSum / e.minuteCount) : null,
+      peak: e.peak,
+      stream1Viewers: e.minuteCount ? Math.round(e.stream1Sum / e.minuteCount) : 0,
+      stream2Viewers: e.minuteCount ? Math.round(e.stream2Sum / e.minuteCount) : 0,
+      stream1Show: Array.from(e.stream1Shows).join(', ') || undefined,
+      stream2Show: Array.from(e.stream2Shows).join(', ') || undefined,
+      isFuture: false,
+    });
+  }
+  return points;
+};
 
 const bucketStart = (minuteIso: string, bucketMinutes: number): number => {
   const t = new Date(minuteIso).getTime();

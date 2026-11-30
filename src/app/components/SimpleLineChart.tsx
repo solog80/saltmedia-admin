@@ -29,6 +29,17 @@ interface SimpleLineChartProps {
 const CustomTooltip = ({ active, payload, label }: any) => {
   if (active && payload && payload.length) {
     const dataPoint = payload[0]?.payload;
+    if (dataPoint?.isFuture || (dataPoint?.viewers === null && dataPoint?.peak === null)) {
+      return (
+        <div className="bg-slate-900/95 text-white p-3 rounded-lg border border-white/20 shadow-xl text-xs space-y-1 min-w-[180px]">
+          <p className="font-bold text-sm text-white/90 border-b border-white/10 pb-1">{label}</p>
+          {dataPoint?.show && <p className="text-blue-300">{dataPoint.show}</p>}
+          <p className="text-white/50">
+            {dataPoint?.isFuture ? 'Upcoming (not aired yet)' : 'No data recorded'}
+          </p>
+        </div>
+      );
+    }
     const show = dataPoint?.show;
     const s1 = dataPoint?.stream1Viewers;
     const s2 = dataPoint?.stream2Viewers;
@@ -40,6 +51,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
     const uniqueLines = payload.filter((p: any) => {
       const name = p.name;
       if (!name || seen.has(name) || name === 'viewers' || name === 'peak') return false;
+      if (p.value === null || p.value === undefined) return false;
       seen.add(name);
       return true;
     });
@@ -48,7 +60,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
       <div className="bg-slate-900/95 text-white p-3 rounded-lg border border-white/20 shadow-xl text-xs space-y-2 min-w-[210px]">
         <p className="font-bold text-sm text-white/90 border-b border-white/10 pb-1">{label}</p>
 
-        {s1 !== undefined && s2 !== undefined ? (
+        {s1 !== undefined && s1 !== null && s2 !== undefined && s2 !== null ? (
           <div className="space-y-1.5 py-0.5">
             <div className="flex items-start justify-between text-blue-300 gap-2">
               <span className="font-medium truncate max-w-[150px]">
@@ -76,12 +88,14 @@ const CustomTooltip = ({ active, payload, label }: any) => {
               </div>
             ))
           ) : (
-            payload.map((p: any, i: number) => (
-              <div key={i} className="flex items-center justify-between" style={{ color: p.color }}>
-                <span>{p.name}:</span>
-                <span className="font-semibold">{Number(p.value).toLocaleString()}</span>
-              </div>
-            ))
+            payload
+              .filter((p: any) => p.value !== null && p.value !== undefined)
+              .map((p: any, i: number) => (
+                <div key={i} className="flex items-center justify-between" style={{ color: p.color }}>
+                  <span>{p.name}:</span>
+                  <span className="font-semibold">{Number(p.value).toLocaleString()}</span>
+                </div>
+              ))
           )}
         </div>
       </div>
@@ -114,13 +128,14 @@ const SimpleLineChart: React.FC<SimpleLineChartProps> = ({ data, title, lines = 
             ))}
           </defs>
           <CartesianGrid strokeDasharray="3 3" stroke="rgba(255, 255, 255, 0.1)" />
-          <XAxis 
-            dataKey="name" 
-            tick={{ fill: 'rgba(255, 255, 255, 0.6)', fontSize: 11 }} 
+          <XAxis
+            dataKey="name"
+            tick={{ fill: 'rgba(255, 255, 255, 0.6)', fontSize: 11 }}
             angle={-30}
             textAnchor="end"
             height={60}
-            interval={0}
+            interval="preserveStartEnd"
+            minTickGap={18}
           />
           <YAxis
             tick={{ fill: 'rgba(255, 255, 255, 0.6)', fontSize: 12 }}
