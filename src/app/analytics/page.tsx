@@ -89,6 +89,7 @@ export default function AnalyticsPage() {
   const [activeTab, setActiveTab] = useState<'all' | 'tv' | 'radio' | 'ondemand'>('all');
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [modalContent, setModalContent] = useState<'station' | 'session' | 'peak' | null>(null);
+  const [peakMode, setPeakMode] = useState<'tv' | 'radio' | 'compare'>('tv');
 
   const StatCard = ({
     icon: Icon,
@@ -201,28 +202,68 @@ export default function AnalyticsPage() {
   const totalEndReasons = sessionEndReasonsData.reduce((acc: number, r: any) => acc + r.value, 0);
 
   // Convert UTC hours (0..23) to EAT (UTC+3) chronologically 00:00 -> 23:00
+  // Keep Live TV and Salt FM Radio completely separate (never add unaligned peaks).
   const peakViewingHoursData = Array.from({ length: 24 }, (_, eatHour) => {
     const utcHour = (eatHour + 21) % 24;
     const hourData = (data?.peakViewingHours || []).find((h: any) => h.hour === utcHour);
-    const avg = hourData ? Number(hourData.views || 0) : 0;
-    const peak = hourData && hourData.peak !== undefined ? Number(hourData.peak || 0) : avg;
-    const tvAvg = hourData ? Number(hourData.tvAvg || 0) : 0;
-    const radioAvg = hourData ? Number(hourData.radioAvg || 0) : 0;
+    const tvAvg = hourData ? Number(hourData.tvAvg ?? hourData.views ?? 0) : 0;
+    const tvPeak = hourData ? Number(hourData.tvPeak ?? tvAvg) : 0;
+    const radioAvg = hourData ? Number(hourData.radioAvg ?? 0) : 0;
+    const radioPeak = hourData ? Number(hourData.radioPeak ?? radioAvg) : 0;
     return {
       eatHour,
       name: `${eatHour.toString().padStart(2, '0')}:00`,
-      value: avg,
-      peak,
       tvAvg,
+      tvPeak,
       radioAvg,
+      radioPeak,
     };
   });
 
+  const peakChartLines =
+    peakMode === 'tv'
+      ? [
+          { dataKey: 'tvAvg', color: '#3b82f6', gradientId: 'tvAvgGradient', label: 'Live TV Avg' },
+          { dataKey: 'tvPeak', color: '#f59e0b', gradientId: 'tvPeakGradient', label: 'Live TV Peak' },
+        ]
+      : peakMode === 'radio'
+        ? [
+            { dataKey: 'radioAvg', color: '#a855f7', gradientId: 'radioAvgGradient', label: 'Salt FM Avg' },
+            { dataKey: 'radioPeak', color: '#ec4899', gradientId: 'radioPeakGradient', label: 'Salt FM Peak' },
+          ]
+        : [
+            { dataKey: 'tvAvg', color: '#3b82f6', gradientId: 'cmpTvGradient', label: 'Live TV (Avg)' },
+            { dataKey: 'radioAvg', color: '#a855f7', gradientId: 'cmpRadioGradient', label: 'Salt FM Radio (Avg)' },
+          ];
+
+  const peakChartTitle =
+    peakMode === 'tv'
+      ? 'Live TV — 24-Hour Curve (EAT)'
+      : peakMode === 'radio'
+        ? 'Salt FM Radio — 24-Hour Curve (EAT)'
+        : 'Live TV vs Salt FM Radio — Avg Concurrent (EAT)';
+
   const top10PeakHours = [...peakViewingHoursData]
-    .filter((h) => h.value > 0 || h.peak > 0)
-    .sort((a, b) => (b.value !== a.value ? b.value - a.value : b.peak - a.peak))
+    .filter((h) =>
+      peakMode === 'tv'
+        ? h.tvAvg > 0 || h.tvPeak > 0
+        : peakMode === 'radio'
+          ? h.radioAvg > 0 || h.radioPeak > 0
+          : h.tvAvg > 0 || h.radioAvg > 0
+    )
+    .sort((a, b) => {
+      if (peakMode === 'tv') return b.tvAvg !== a.tvAvg ? b.tvAvg - a.tvAvg : b.tvPeak - a.tvPeak;
+      if (peakMode === 'radio') return b.radioAvg !== a.radioAvg ? b.radioAvg - a.radioAvg : b.radioPeak - a.radioPeak;
+      return Math.max(b.tvAvg, b.radioAvg) - Math.max(a.tvAvg, a.radioAvg);
+    })
     .slice(0, 10);
-  const maxTopHourAvg = Math.max(...top10PeakHours.map((h) => h.value), 1);
+
+  const maxTopHourVal = Math.max(
+    ...top10PeakHours.map((h) =>
+      peakMode === 'tv' ? h.tvAvg : peakMode === 'radio' ? h.radioAvg : Math.max(h.tvAvg, h.radioAvg)
+    ),
+    1
+  );
 
   return (
     <div className="space-y-6 p-6">
@@ -245,62 +286,127 @@ export default function AnalyticsPage() {
 
             {modalContent === 'peak' && (
               <div className="space-y-4">
-                <div className="pr-8">
-                  <h2 className="text-xl font-bold text-white flex items-center gap-2">
-                    <LineChartIcon size={20} className="text-amber-400" />
-                    Peak Viewing Hours (EAT · UTC+3)
-                  </h2>
-                  <p className="text-xs text-white/50 mt-1">
-                    Average &amp; peak concurrent audience by hour of day from Varnish Live TV + AzuraCast Radio
-                  </p>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pr-10">
+                  <div>
+                    <h2 className="text-xl font-bold text-white flex items-center gap-2">
+                      <LineChartIcon size={20} className="text-amber-400" />
+                      Peak Viewing Hours (EAT · UTC+3)
+                    </h2>
+                    <p className="text-xs text-white/50 mt-1">
+                      Separate hourly audience patterns for Varnish Live TV and AzuraCast Salt FM Radio
+                    </p>
+                  </div>
+                  <div className="flex bg-white/5 p-1 rounded-lg border border-white/10 self-start">
+                    {[
+                      { id: 'tv', label: 'Live TV', activeClass: 'bg-blue-500 text-white' },
+                      { id: 'radio', label: 'Salt FM Radio', activeClass: 'bg-purple-500 text-white' },
+                      { id: 'compare', label: 'Compare', activeClass: 'bg-white/20 text-white' },
+                    ].map((tab) => (
+                      <button
+                        key={tab.id}
+                        type="button"
+                        onClick={() => setPeakMode(tab.id as 'tv' | 'radio' | 'compare')}
+                        className={`px-3 py-1.5 rounded-md text-xs font-medium transition-all cursor-pointer ${
+                          peakMode === tab.id ? tab.activeClass : 'text-white/60 hover:text-white'
+                        }`}
+                      >
+                        {tab.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 <div className="grid grid-cols-1 lg:grid-cols-5 gap-6 pt-2">
                   <div className="lg:col-span-3 rounded-lg border border-white/10 bg-white/5 p-4">
                     <SimpleLineChart
                       data={peakViewingHoursData}
-                      title="24-Hour Audience Curve (EAT)"
-                      lines={[
-                        { dataKey: 'value', color: '#f59e0b', gradientId: 'peakAvgGradient', label: 'Avg Audience' },
-                        { dataKey: 'peak', color: '#3b82f6', gradientId: 'peakMaxGradient', label: 'Peak Audience' },
-                      ]}
+                      title={peakChartTitle}
+                      lines={peakChartLines}
                     />
                   </div>
 
                   <div className="lg:col-span-2 rounded-lg border border-white/10 bg-white/5 p-4 flex flex-col">
                     <h3 className="text-sm font-semibold text-white mb-3 flex items-center justify-between">
-                      <span>Top 10 Peak Hours (EAT)</span>
-                      <span className="text-[11px] font-normal text-white/50">Avg · Peak</span>
+                      <span>
+                        {peakMode === 'tv'
+                          ? 'Top 10 Live TV Hours'
+                          : peakMode === 'radio'
+                            ? 'Top 10 Salt FM Hours'
+                            : 'Top 10 Hours (TV vs Radio)'}
+                      </span>
+                      <span className="text-[11px] font-normal text-white/50">
+                        {peakMode === 'compare' ? 'TV Avg · Radio Avg' : 'Avg · Peak'}
+                      </span>
                     </h3>
                     {top10PeakHours.length > 0 ? (
                       <div className="space-y-2.5 overflow-y-auto max-h-72 pr-1 custom-scrollbar">
-                        {top10PeakHours.map((h, idx) => (
-                          <div key={h.eatHour} className="space-y-1">
-                            <div className="flex items-center justify-between text-xs gap-2">
-                              <div className="flex items-center gap-2 min-w-0">
-                                <span className={`w-5 text-right font-bold ${idx < 3 ? 'text-amber-400' : 'text-white/40'}`}>
-                                  #{idx + 1}
-                                </span>
-                                <span className="font-semibold text-white">{h.name} EAT</span>
-                                {(h.tvAvg > 0 || h.radioAvg > 0) && (
-                                  <span className="text-[10px] text-white/45 truncate">
-                                    TV {h.tvAvg} · Radio {h.radioAvg}
+                        {top10PeakHours.map((h, idx) => {
+                          const primary =
+                            peakMode === 'tv'
+                              ? h.tvAvg
+                              : peakMode === 'radio'
+                                ? h.radioAvg
+                                : Math.max(h.tvAvg, h.radioAvg);
+                          const barClass =
+                            peakMode === 'radio'
+                              ? idx < 3
+                                ? 'bg-purple-400'
+                                : 'bg-purple-500/70'
+                              : idx < 3
+                                ? 'bg-blue-400'
+                                : 'bg-blue-500/70';
+                          return (
+                            <div key={h.eatHour} className="space-y-1">
+                              <div className="flex items-center justify-between text-xs gap-2">
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className={`w-5 text-right font-bold ${idx < 3 ? 'text-amber-400' : 'text-white/40'}`}>
+                                    #{idx + 1}
                                   </span>
+                                  <span className="font-semibold text-white">{h.name} EAT</span>
+                                </div>
+                                {peakMode === 'compare' ? (
+                                  <div className="shrink-0 text-right space-x-2">
+                                    <span className="font-semibold text-blue-300">TV {h.tvAvg.toLocaleString()}</span>
+                                    <span className="text-white/30">·</span>
+                                    <span className="font-semibold text-purple-300">Radio {h.radioAvg.toLocaleString()}</span>
+                                  </div>
+                                ) : (
+                                  <div className="shrink-0 text-right">
+                                    <span className={`font-semibold ${peakMode === 'radio' ? 'text-purple-300' : 'text-blue-300'}`}>
+                                      {primary.toLocaleString()} avg
+                                    </span>
+                                    <span className="text-white/40 ml-1.5">
+                                      ({(peakMode === 'tv' ? h.tvPeak : h.radioPeak).toLocaleString()} pk)
+                                    </span>
+                                  </div>
                                 )}
                               </div>
-                              <div className="shrink-0 text-right">
-                                <span className="font-semibold text-amber-300">{h.value.toLocaleString()}</span>
-                                <span className="text-white/40 ml-1.5">({h.peak.toLocaleString()} pk)</span>
-                              </div>
+                              {peakMode === 'compare' ? (
+                                <div className="space-y-1">
+                                  <div className="h-1 bg-white/5 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-blue-400"
+                                      style={{ width: `${Math.min(100, (h.tvAvg / maxTopHourVal) * 100)}%` }}
+                                    />
+                                  </div>
+                                  <div className="h-1 bg-white/5 rounded-full overflow-hidden">
+                                    <div
+                                      className="h-full rounded-full bg-purple-400"
+                                      style={{ width: `${Math.min(100, (h.radioAvg / maxTopHourVal) * 100)}%` }}
+                                    />
+                                  </div>
+                                </div>
+                              ) : (
+                                <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
+                                  <div
+                                    className={`h-full rounded-full ${barClass}`}
+                                    style={{ width: `${Math.min(100, (primary / maxTopHourVal) * 100)}%` }}
+                                  />
+                                </div>
+                              )}
                             </div>
-                            <div className="h-1.5 bg-white/5 rounded-full overflow-hidden">
-                              <div
-                                className={`h-full rounded-full ${idx < 3 ? 'bg-amber-400' : 'bg-blue-400/80'}`}
-                                style={{ width: `${Math.min(100, (h.value / maxTopHourAvg) * 100)}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     ) : (
                       <p className="text-xs text-white/40">No hourly audience data in this date range.</p>
