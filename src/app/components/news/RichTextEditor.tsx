@@ -32,12 +32,14 @@ import MediaLibraryDialog from "@/app/components/news/MediaLibraryDialog"
 interface RichTextEditorProps {
   value: string
   onChange: (html: string) => void
+  readOnly?: boolean
 }
 
-export default function RichTextEditor({ value, onChange }: RichTextEditorProps) {
+export default function RichTextEditor({ value, onChange, readOnly = false }: RichTextEditorProps) {
   const [imageDialogOpen, setImageDialogOpen] = useState(false)
 
   const editor = useEditor({
+    editable: !readOnly,
     extensions: [
       StarterKit.configure({
         heading: { levels: [1, 2, 3] },
@@ -62,6 +64,10 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
     }
   }, [editor, value])
 
+  useEffect(() => {
+    if (editor) editor.setEditable(!readOnly)
+  }, [editor, readOnly])
+
   if (!editor) {
     return <div className="h-[350px] rounded-md border border-input bg-zinc-900" />
   }
@@ -85,6 +91,7 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
 
   return (
     <div className="rt-editor overflow-hidden rounded-md border border-input bg-zinc-900 text-zinc-100">
+      {!readOnly && (
       <div className="flex flex-wrap items-center gap-0.5 border-b border-zinc-700 bg-zinc-800/80 px-2 py-1.5">
         <button type="button" title="Undo" onClick={() => editor.chain().focus().undo().run()} className={btn(false)}>
           <Undo2 size={14} />
@@ -225,16 +232,19 @@ export default function RichTextEditor({ value, onChange }: RichTextEditorProps)
           <RemoveFormatting size={14} />
         </button>
       </div>
+      )}
       <EditorContent editor={editor} className="rt-content min-h-[380px] max-h-[650px] overflow-y-auto px-4 py-3 text-sm text-zinc-100" />
 
-      <MediaLibraryDialog
-        open={imageDialogOpen}
-        onClose={() => setImageDialogOpen(false)}
-        onSelect={(url) => {
-          editor.chain().focus().setImage({ src: url, alt: "" }).run()
-          setImageDialogOpen(false)
-        }}
-      />
+      {!readOnly && (
+        <MediaLibraryDialog
+          open={imageDialogOpen}
+          onClose={() => setImageDialogOpen(false)}
+          onSelect={(url) => {
+            editor.chain().focus().setImage({ src: url, alt: "" }).run()
+            setImageDialogOpen(false)
+          }}
+        />
+      )}
 
       <style>{`
         .rt-editor { color: #f4f4f5; }

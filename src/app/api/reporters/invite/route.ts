@@ -1,0 +1,17 @@
+import { NextRequest, NextResponse } from "next/server"
+import { meshConfigured, meshFetch, meshSession, proxyJson } from "@/lib/meshServer"
+
+export async function POST(request: NextRequest) {
+  if (!meshConfigured()) return NextResponse.json({ error: "mesh is not configured" }, { status: 501 })
+  const session = await meshSession(request)
+  if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 })
+  if (session.role !== "admin") return NextResponse.json({ error: "Forbidden" }, { status: 403 })
+  try {
+    const body = await request.text()
+    const res = await meshFetch(session, "createReporterInvite", { method: "POST", body })
+    const { data, status } = await proxyJson(res)
+    return NextResponse.json(data, { status })
+  } catch (e) {
+    return NextResponse.json({ error: String(e) }, { status: 502 })
+  }
+}

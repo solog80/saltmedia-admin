@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Camera,
   Mic,
@@ -10,6 +10,7 @@ import {
   Users,
 } from 'lucide-react';
 import BroadcastTabs from '@/app/broadcast/BroadcastTabs';
+import { mesh } from '@/lib/mesh';
 
 type Participant = {
   Channel?: string;
@@ -74,6 +75,55 @@ function displayChannel(channel?: string): string {
   return (channel || '').replace(/^PJSIP\//, '');
 }
 
+/** `PJSIP/presenter1-00000020` -> `presenter1` */
+function endpointOf(channel?: string): string | undefined {
+  const match = /^PJSIP\/([^-]+)-/.exec(channel || '');
+  return match?.[1];
+}
+
+function enrichParticipants(
+  raw: Participant[],
+  roster: RosterEntry[],
+): Participant[] {
+  const byExt = new Map<string, RosterEntry>();
+  for (const entry of roster) {
+    if (entry.extension) {
+      byExt.set(entry.extension.toLowerCase(), entry);
+    }
+  }
+  return raw.map((p) => {
+    const extension = p.extension || endpointOf(p.Channel);
+    const entry = extension ? byExt.get(extension.toLowerCase()) : undefined;
+    return {
+      ...p,
+      extension,
+      userId: p.userId ?? entry?.userId,
+      displayName: p.displayName ?? entry?.displayName,
+      avatarUrl: p.avatarUrl ?? entry?.avatarUrl,
+    };
+  });
+}
+
+const FALLBACK_POLL_MS = 4000;
+const ROSTER_CACHE_KEY = 'saltmedia_radio_roster_v1';
+
+function readCachedRoster(): RosterEntry[] {
+  try {
+    const raw = sessionStorage.getItem(ROSTER_CACHE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as RosterEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeCachedRoster(roster: RosterEntry[]) {
+  try {
+    sessionStorage.setItem(ROSTER_CACHE_KEY, JSON.stringify(roster));
+  } catch {}
+}
+
 function isComrex(p: Participant): boolean {
   return (
     p.CallerIDNum === '100' ||
@@ -128,26 +178,194 @@ export default function RadioStudioPage() {
   const [busy, setBusy] = useState<string | null>(null);
   const [comrexBusy, setComrexBusy] = useState(false);
   const [uploading, setUploading] = useState<string | null>(null);
+  const rosterRef = useRef<RosterEntry[]>([]);
+  const conferenceRef = useRef<string>('presenters');
+  const realtimeSubscribedRef = useRef<boolean>(false);
 
-  const load = useCallback(async (fresh = false) => {
-    try {
-      const res = await fetch(
-        `/api/radio/participants${fresh ? '?fresh=1' : ''}`,
-        { cache: 'no-store' },
-      );
-      const json = (await res.json().catch(() => ({}))) as ParticipantsPayload;
-      if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      setPayload(json);
-      setError('');
-    } catch (e) {
-      setError(String(e));
-    }
-  }, []);
+  const load = useCallback(
+    async (opts: { fresh?: boolean; includeRoster?: boolean } = {}) => {
+      const fresh = opts.fresh === true;
+      const includeRoster = opts.includeRoster !== false;
+      const params = new URLSearchParams();
+      if (fresh) params.set('fresh', '1');
+      if (!includeRoster) params.set('roster', '0');
+      const qs = params.toString();
+      try {
+        const res = await fetch(
+          `/api/radio/participants${qs ? `?${qs}` : ''}`,
+          { cache: 'no-store' },
+        );
+        const json = (await res.json().catch(() => ({}))) as ParticipantsPayload;
+        if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
+        if (Array.isArray(json.roster)) {
+          rosterRef.current = json.roster;
+          writeCachedRoster(json.roster);
+        }
+        if (json.conference) {
+          conferenceRef.current = json.conference;
+        }
+        setPayload((prev) => ({
+          ...json,
+          roster: Array.isArray(json.roster) ? json.roster : prev?.roster ?? rosterRef.current,
+        }));
+        setError('');
+      } catch (e) {
+        setError(String(e));
+      }
+    },
+    [],
+  );
 
+  // Instant paint from nearest geo-routed mesh replica (UG) + cached roster,
+  // one background /api/radio/participants sync for fresh roster/avatars, then
+  // live Supabase Realtime push from `radio_conference_state` (0 Vercel polling
+  // while subscribed; visibility-aware fallback only if Realtime disconnects).
   useEffect(() => {
-    void load();
-    const timer = setInterval(() => void load(), 2500);
-    return () => clearInterval(timer);
+    let cancelled = false;
+    let apiLoaded = false;
+    let realtimeReceived = false;
+    let hasSubscribedOnce = false;
+    let fallbackTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const cachedRoster = readCachedRoster();
+    if (cachedRoster.length > 0 && rosterRef.current.length === 0) {
+      rosterRef.current = cachedRoster;
+    }
+
+    const clearFallback = () => {
+      if (fallbackTimer) {
+        clearTimeout(fallbackTimer);
+        fallbackTimer = null;
+      }
+    };
+
+    const scheduleFallback = () => {
+      clearFallback();
+      if (cancelled || realtimeSubscribedRef.current || document.hidden) return;
+      fallbackTimer = setTimeout(async () => {
+        if (cancelled || realtimeSubscribedRef.current || document.hidden) return;
+        await load({ includeRoster: false });
+        scheduleFallback();
+      }, FALLBACK_POLL_MS);
+    };
+
+    const loadFromMesh = async () => {
+      try {
+        const { data, error: meshErr } = await mesh
+          .from('radio_conference_state')
+          .select('conference,comrex_in_room,participants')
+          .eq('conference', conferenceRef.current)
+          .maybeSingle();
+        if (cancelled || apiLoaded || realtimeReceived || meshErr || !data) return;
+        const row = data as {
+          conference?: string;
+          comrex_in_room?: boolean;
+          participants?: Participant[];
+        };
+        const rawParticipants = Array.isArray(row.participants)
+          ? row.participants
+          : [];
+        const enriched = enrichParticipants(rawParticipants, rosterRef.current);
+        setPayload((prev) => ({
+          ...prev,
+          success: true,
+          conference: row.conference ?? prev?.conference ?? conferenceRef.current,
+          comrexInRoom:
+            typeof row.comrex_in_room === 'boolean'
+              ? row.comrex_in_room
+              : prev?.comrexInRoom,
+          participants: enriched,
+          roster: prev?.roster ?? rosterRef.current,
+        }));
+        setError('');
+      } catch {}
+    };
+
+    void loadFromMesh();
+    void load({ includeRoster: true }).then(() => {
+      apiLoaded = true;
+      if (!cancelled) scheduleFallback();
+    });
+
+    const channel = mesh
+      .channel('radio_conference_state:live')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'radio_conference_state',
+        },
+        (change) => {
+          if (cancelled) return;
+          realtimeReceived = true;
+          const row = change.new as
+            | {
+                conference?: string;
+                comrex_in_room?: boolean;
+                participants?: Participant[];
+              }
+            | undefined;
+          if (!row) return;
+          if (
+            row.conference &&
+            conferenceRef.current &&
+            row.conference !== conferenceRef.current
+          ) {
+            return;
+          }
+          const rawParticipants = Array.isArray(row.participants)
+            ? row.participants
+            : [];
+          const enriched = enrichParticipants(rawParticipants, rosterRef.current);
+          setPayload((prev) => ({
+            ...prev,
+            success: true,
+            conference: row.conference ?? prev?.conference ?? conferenceRef.current,
+            comrexInRoom:
+              typeof row.comrex_in_room === 'boolean'
+                ? row.comrex_in_room
+                : prev?.comrexInRoom,
+            participants: enriched,
+            roster: prev?.roster ?? rosterRef.current,
+          }));
+          setError('');
+        },
+      )
+      .subscribe((status) => {
+        if (cancelled) return;
+        const wasSubscribed = realtimeSubscribedRef.current;
+        realtimeSubscribedRef.current = status === 'SUBSCRIBED';
+        if (realtimeSubscribedRef.current) {
+          clearFallback();
+          if (hasSubscribedOnce && !wasSubscribed && !document.hidden) {
+            void load({ includeRoster: false });
+          }
+          hasSubscribedOnce = true;
+        } else {
+          scheduleFallback();
+        }
+      });
+
+    const onVisible = () => {
+      if (cancelled) return;
+      if (document.hidden) {
+        clearFallback();
+      } else {
+        void load({ includeRoster: false }).then(() => {
+          if (!cancelled) scheduleFallback();
+        });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      cancelled = true;
+      realtimeSubscribedRef.current = false;
+      clearFallback();
+      document.removeEventListener('visibilitychange', onVisible);
+      void mesh.removeChannel(channel);
+    };
   }, [load]);
 
   const setMuted = async (participant: Participant, muted: boolean) => {
@@ -177,11 +395,14 @@ export default function RadioStudioPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      // Refresh in the background; do not block the button/card on it.
-      void load();
+      // Refresh in the background only if Realtime isn't live; otherwise
+      // AMI -> Realtime reconciles automatically.
+      if (!realtimeSubscribedRef.current) {
+        void load({ includeRoster: false });
+      }
     } catch (e) {
       setError(String(e));
-      await load();
+      await load({ includeRoster: false });
     } finally {
       setBusy(null);
     }
@@ -197,7 +418,9 @@ export default function RadioStudioPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      await load();
+      if (!realtimeSubscribedRef.current) {
+        await load({ includeRoster: false });
+      }
     } catch (e) {
       setError(String(e).replace(/Comrex/g, 'Studio'));
     } finally {
@@ -217,7 +440,7 @@ export default function RadioStudioPage() {
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `HTTP ${res.status}`);
-      await load(true);
+      await load({ fresh: true, includeRoster: true });
     } catch (e) {
       setError(String(e));
     } finally {
@@ -318,7 +541,7 @@ export default function RadioStudioPage() {
 
         <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={() => void load()}
+            onClick={() => void load({ fresh: true, includeRoster: true })}
             className="flex items-center gap-1.5 rounded-lg bg-amber-500 px-3 py-1.5 text-xs font-bold text-black transition hover:bg-amber-400 sm:text-sm"
           >
             <RefreshCw size={14} />

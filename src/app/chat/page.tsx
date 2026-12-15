@@ -14,6 +14,7 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
+import { mesh } from '@/lib/mesh';
 
 interface Show {
   programName: string;
@@ -37,7 +38,8 @@ interface ChatMessage {
   created_at: string;
 }
 
-const POLL_MS = 5000;
+const FALLBACK_POLL_MS = 10_000;
+const LINEUP_POLL_MS = 5 * 60_000;
 
 // Privacy: show only the last 4 digits of an external SMS/WhatsApp number.
 function maskExternal(n?: string | null): string {
@@ -64,6 +66,8 @@ export default function ProgramChatPage() {
   const [autoScroll, setAutoScroll] = useState(true);
   const messagePaneRef = useRef<HTMLDivElement>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
+  const lastCreatedAtRef = useRef<string | null>(null);
+  const lastShowsFetchRef = useRef<number>(0);
 
   // Track browser fullscreen so the toggle icon stays accurate.
   useEffect(() => {
@@ -83,6 +87,7 @@ export default function ProgramChatPage() {
       const res = await authFetch('/api/chat');
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Failed to load lineup');
+      lastShowsFetchRef.current = Date.now();
       setShows(data.shows || []);
       setSelectedRoom((prev) => prev ?? data.activeRoomId ?? data.shows?.[0]?.roomId ?? null);
     } catch (e) {
@@ -92,19 +97,45 @@ export default function ProgramChatPage() {
     }
   }, [authFetch]);
 
-  const loadMessages = useCallback(async (roomId: string) => {
-    setLoadingMsgs(true);
-    try {
-      const res = await authFetch(`/api/chat?roomId=${encodeURIComponent(roomId)}`);
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to load messages');
-      setMessages(data.messages || []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setLoadingMsgs(false);
-    }
-  }, [authFetch]);
+  const loadMessages = useCallback(
+    async (roomId: string, opts: { incremental?: boolean; silent?: boolean } = {}) => {
+      const incremental = Boolean(opts.incremental && lastCreatedAtRef.current);
+      const showSpinner = !incremental && !opts.silent;
+      if (showSpinner) setLoadingMsgs(true);
+      try {
+        const sinceParam =
+          incremental && lastCreatedAtRef.current
+            ? `&since=${encodeURIComponent(lastCreatedAtRef.current)}`
+            : '';
+        const res = await authFetch(
+          `/api/chat?roomId=${encodeURIComponent(roomId)}${sinceParam}`
+        );
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Failed to load messages');
+        const incoming = (data.messages || []) as ChatMessage[];
+        if (incremental) {
+          if (incoming.length > 0) {
+            const latest = incoming[incoming.length - 1]?.created_at;
+            if (latest) lastCreatedAtRef.current = latest;
+            setMessages((prev) => {
+              const seen = new Set(prev.map((m) => m.id));
+              const added = incoming.filter((m) => !seen.has(m.id));
+              return added.length > 0 ? [...prev, ...added] : prev;
+            });
+          }
+        } else {
+          lastCreatedAtRef.current =
+            incoming.length > 0 ? incoming[incoming.length - 1].created_at : null;
+          setMessages(incoming);
+        }
+      } catch (e) {
+        setError(e instanceof Error ? e.message : String(e));
+      } finally {
+        if (showSpinner) setLoadingMsgs(false);
+      }
+    },
+    [authFetch]
+  );
 
   // Wait for the auth provider to finish syncing the session cookie before the
   // first fetch so a cold open / stale cookie doesn't 403 before a refresh.
@@ -113,17 +144,80 @@ export default function ProgramChatPage() {
     loadShows();
   }, [authLoading, loadShows]);
 
+  // Refresh the show lineup every 5 minutes only while the tab is visible.
   useEffect(() => {
     if (authLoading) return;
-    const t = setInterval(loadShows, 30000);
-    return () => clearInterval(t);
+    const t = setInterval(() => {
+      if (!document.hidden) void loadShows();
+    }, LINEUP_POLL_MS);
+    const onVisible = () => {
+      if (!document.hidden && Date.now() - lastShowsFetchRef.current >= LINEUP_POLL_MS) {
+        void loadShows();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(t);
+      document.removeEventListener('visibilitychange', onVisible);
+    };
   }, [authLoading, loadShows]);
 
+  // Initial room load + Supabase Realtime subscription on chat_messages.
+  // Falls back to incremental polling ONLY when Realtime is not subscribed,
+  // and pauses completely while the browser tab is hidden.
   useEffect(() => {
     if (!selectedRoom) return;
-    loadMessages(selectedRoom);
-    const t = setInterval(() => loadMessages(selectedRoom), POLL_MS);
-    return () => clearInterval(t);
+    lastCreatedAtRef.current = null;
+    void loadMessages(selectedRoom);
+
+    let realtimeSubscribed = false;
+    const channel = mesh
+      .channel(`chat_messages:${selectedRoom}`)
+      .on(
+        'postgres_changes',
+        {
+          event: 'INSERT',
+          schema: 'public',
+          table: 'chat_messages',
+          filter: `room_id=eq.${selectedRoom}`,
+        },
+        (payload) => {
+          const row = payload.new as ChatMessage | undefined;
+          if (!row?.id) return;
+          if (row.created_at) {
+            if (!lastCreatedAtRef.current || row.created_at > lastCreatedAtRef.current) {
+              lastCreatedAtRef.current = row.created_at;
+            }
+          }
+          setMessages((prev) => (prev.some((m) => m.id === row.id) ? prev : [...prev, row]));
+        }
+      )
+      .subscribe((status) => {
+        const wasSubscribed = realtimeSubscribed;
+        realtimeSubscribed = status === 'SUBSCRIBED';
+        if (realtimeSubscribed && !wasSubscribed && lastCreatedAtRef.current && !document.hidden) {
+          void loadMessages(selectedRoom, { incremental: true });
+        }
+      });
+
+    const fallbackTimer = setInterval(() => {
+      if (!realtimeSubscribed && !document.hidden) {
+        void loadMessages(selectedRoom, { incremental: true, silent: true });
+      }
+    }, FALLBACK_POLL_MS);
+
+    const onVisible = () => {
+      if (!document.hidden) {
+        void loadMessages(selectedRoom, { incremental: true, silent: true });
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
+    return () => {
+      clearInterval(fallbackTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      void mesh.removeChannel(channel);
+    };
   }, [selectedRoom, loadMessages]);
 
   // Auto-scroll to the newest message only while enabled.
@@ -163,7 +257,7 @@ export default function ProgramChatPage() {
       if (!res.ok) throw new Error(data.error || 'Failed to send');
       setDraft('');
       setReplyTarget(null);
-      loadMessages(selectedRoom);
+      void loadMessages(selectedRoom, { incremental: true });
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -223,7 +317,10 @@ export default function ProgramChatPage() {
           <span className="hidden lg:inline">{maximized ? 'Restore' : 'Maximize'}</span>
         </button>
         <button
-          onClick={loadShows}
+          onClick={() => {
+            void loadShows();
+            if (selectedRoom) void loadMessages(selectedRoom, { incremental: true });
+          }}
           title="Refresh"
           className="flex items-center gap-1.5 px-2.5 py-1.5 rounded bg-white/10 hover:bg-white/20 text-white/80 text-sm"
         >

@@ -15,9 +15,9 @@ export async function POST(req: NextRequest) {
     const decoded = await firebaseAdmin.auth().verifyIdToken(idToken);
     const role = decoded.role as string | undefined;
 
-    if (role !== 'admin' && role !== 'moderator' && role !== 'editor') {
+    if (role !== 'admin' && role !== 'moderator' && role !== 'editor' && role !== 'reporter' && role !== 'accounts') {
       return NextResponse.json(
-        { message: 'Unauthorized - user role is not admin, moderator or editor', role: role || 'none' },
+        { message: 'Unauthorized - user role is not admin, moderator, editor, reporter or accounts', role: role || 'none' },
         { status: 403 }
       );
     }

@@ -89,11 +89,14 @@ export async function GET(request: NextRequest) {
     }
 
     const roomId = request.nextUrl.searchParams.get('roomId');
+    const since = request.nextUrl.searchParams.get('since');
 
     if (roomId) {
       // Messages for a room — in-app + SMS, newest last.
+      // When `since` is provided, return only messages at/after that timestamp.
+      const sinceFilter = since ? `&created_at=gte.${encodeURIComponent(since)}` : '';
       const raw = await restFetch(
-        `chat_messages?select=id,room_id,user_id,user_name,message_content,is_admin_message,source,sender_external_id,sender_external_name,created_at&room_id=eq.${encodeURIComponent(roomId)}&order=created_at.asc&limit=500`
+        `chat_messages?select=id,room_id,user_id,user_name,message_content,is_admin_message,source,sender_external_id,sender_external_name,created_at&room_id=eq.${encodeURIComponent(roomId)}${sinceFilter}&order=created_at.asc&limit=500`
       );
       return NextResponse.json({ messages: JSON.parse(raw) });
     }

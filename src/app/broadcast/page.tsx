@@ -281,44 +281,148 @@ export default function BroadcastPage() {
   const [previewUrl, setPreviewUrl] = useState('');
   const [previewSaving, setPreviewSaving] = useState(false);
 
-  // Live status lives in the Supabase mesh; Realtime is primary, REST polling
-  // is the fallback when the websocket is interrupted.
+  // Live status lives in the Supabase mesh; Realtime pushes row updates
+  // directly into state with zero Vercel calls. Only reconcile via
+  // /api/broadcasts once on mount, gently every 60s while a stream is live,
+  // or every 30s if Realtime disconnects (always paused while tab is hidden).
   useEffect(() => {
     let cancelled = false;
-    const load = async () => {
-      try {
-        const res = await fetch('/api/broadcasts', { cache: 'no-store' });
-        if (res.ok) {
-          const data = await res.json();
-          if (!cancelled && Array.isArray(data.items)) {
-            setDevices(data.items.map(statusFromRow));
-            return;
-          }
-        }
-      } catch {}
+    let realtimeSubscribed = false;
+    let hasLive = false;
+    let lastLoadAt = 0;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+
+    const LIVE_RECONCILE_MS = 60_000;
+    const FALLBACK_POLL_MS = 30_000;
+    const VISIBILITY_MIN_GAP_MS = 30_000;
+
+    const clearTimer = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    };
+
+    const sortByLastSeen = (list: BroadcastStatus[]) =>
+      [...list].sort((a, b) => (b.lastSeenMs ?? 0) - (a.lastSeenMs ?? 0));
+
+    const scheduleNext = () => {
+      clearTimer();
+      if (cancelled || document.hidden) return;
+      const delay = !realtimeSubscribed
+        ? FALLBACK_POLL_MS
+        : hasLive
+          ? LIVE_RECONCILE_MS
+          : null;
+      if (delay === null) return;
+      timer = setTimeout(async () => {
+        if (cancelled || document.hidden) return;
+        await load();
+        scheduleNext();
+      }, delay);
+    };
+
+    let realtimeReceived = false;
+    let reconciled = false;
+
+    const loadFromMesh = async () => {
       try {
         const { data, error } = await mesh
           .from('broadcast_status')
           .select('*')
           .order('last_seen', { ascending: false });
-        if (!cancelled && !error && Array.isArray(data)) {
-          setDevices(data.map(statusFromRow));
+        if (!cancelled && !reconciled && !realtimeReceived && !error && Array.isArray(data)) {
+          const mapped = sortByLastSeen(data.map(statusFromRow));
+          hasLive = mapped.some((d) => d.isLive);
+          setDevices(mapped);
         }
       } catch {}
     };
-    void load();
+
+    const load = async () => {
+      lastLoadAt = Date.now();
+      try {
+        const res = await fetch('/api/broadcasts', { cache: 'no-store' });
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && Array.isArray(data.items)) {
+            reconciled = true;
+            const mapped = sortByLastSeen(data.items.map(statusFromRow));
+            hasLive = mapped.some((d) => d.isLive);
+            setDevices(mapped);
+            return;
+          }
+        }
+      } catch {}
+      await loadFromMesh();
+    };
+
+    // Paint immediately from the nearest geo-routed mesh replica (UG), while
+    // reconciling MediaMTX via /api/broadcasts non-blocking in the background.
+    void loadFromMesh();
+    void load().then(() => {
+      if (!cancelled) scheduleNext();
+    });
+
     const channel = mesh
       .channel('broadcast_status:list')
       .on(
         'postgres_changes',
         { event: '*', schema: 'public', table: 'broadcast_status' },
-        () => { void load(); },
+        (payload: any) => {
+          if (cancelled) return;
+          realtimeReceived = true;
+          if (payload?.eventType === 'DELETE') {
+            const oldId = payload?.old?.user_id;
+            if (!oldId) return;
+            setDevices((prev) => {
+              const next = prev.filter((d) => d.id !== String(oldId));
+              hasLive = next.some((d) => d.isLive);
+              scheduleNext();
+              return next;
+            });
+            return;
+          }
+          const row = payload?.new;
+          if (!row?.user_id) return;
+          const updated = statusFromRow(row);
+          setDevices((prev) => {
+            const exists = prev.some((d) => d.id === updated.id);
+            const next = sortByLastSeen(
+              exists
+                ? prev.map((d) => (d.id === updated.id ? { ...d, ...updated } : d))
+                : [updated, ...prev],
+            );
+            hasLive = next.some((d) => d.isLive);
+            scheduleNext();
+            return next;
+          });
+        },
       )
-      .subscribe();
-    const timer = setInterval(() => { void load(); }, 10000);
+      .subscribe((status) => {
+        if (cancelled) return;
+        realtimeSubscribed = status === 'SUBSCRIBED';
+        scheduleNext();
+      });
+
+    const onVisible = () => {
+      if (cancelled) return;
+      if (document.hidden) {
+        clearTimer();
+      } else if (Date.now() - lastLoadAt >= VISIBILITY_MIN_GAP_MS) {
+        void load().then(() => {
+          if (!cancelled) scheduleNext();
+        });
+      } else {
+        scheduleNext();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+
     return () => {
       cancelled = true;
-      clearInterval(timer);
+      clearTimer();
+      document.removeEventListener('visibilitychange', onVisible);
       mesh.removeChannel(channel);
     };
   }, []);

@@ -1,9 +1,11 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 
-const publicPaths = ['/login', '/api/login', '/api/logout', '/api/hls', '/api/whep', '/api/hooks/mediamtx', '/reader.js', '/_next', '/favicon.ico', '/Salt_Media_App_Logo.png', '/Dolmites.jpg', '/google.svg'];
+const publicPaths = ['/login', '/api/login', '/api/logout', '/invite', '/api/invite', '/api/hls', '/api/whep', '/api/hooks/mediamtx', '/api/stories/share', '/reader.js', '/_next', '/favicon.ico', '/Salt_Media_App_Logo.png', '/Dolmites.jpg', '/google.svg'];
 const moderatorAllowed = ['/ondemand', '/api', '/home', '/login', '/news', '/chat'];
-const editorAllowed = ['/news', '/api', '/login', '/chat'];
+const editorAllowed = ['/news', '/story-audit', '/stories', '/pitches', '/earnings', '/library', '/api', '/login', '/chat'];
+const reporterAllowed = ['/stories', '/api/stories', '/pitches', '/api/pitches', '/earnings', '/api/earnings', '/api/media', '/api/login', '/api/logout', '/login'];
+const accountsAllowed = ['/payouts', '/api/payouts', '/api/session', '/api/login', '/api/logout', '/login'];
 
 function decodeToken(token: string) {
   try {
@@ -22,8 +24,15 @@ function isTokenUnexpired(decoded: any): boolean {
   return decoded.exp * 1000 > Date.now();
 }
 
+const assetPattern = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|map|woff2?|ttf|otf|webmanifest)$/i;
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
+
+  // Public static assets must load for every role (role redirects below are for pages).
+  if (!pathname.startsWith('/api/') && assetPattern.test(pathname)) {
+    return NextResponse.next();
+  }
 
   if (publicPaths.some(p => pathname.startsWith(p))) {
     if (pathname.startsWith('/login')) {
@@ -31,7 +40,15 @@ export async function middleware(request: NextRequest) {
       if (token) {
         const decoded = decodeToken(token.value);
         if (isTokenUnexpired(decoded)) {
-          return NextResponse.redirect(new URL(decoded?.role === 'editor' ? '/news' : '/home', request.url));
+          const landing =
+            decoded?.role === 'reporter'
+              ? '/pitches'
+              : decoded?.role === 'editor'
+                ? '/news'
+                : decoded?.role === 'accounts'
+                  ? '/payouts'
+                  : '/home';
+          return NextResponse.redirect(new URL(landing, request.url));
         }
       }
     }
@@ -68,6 +85,20 @@ export async function middleware(request: NextRequest) {
     const allowed = editorAllowed.some(p => pathname.startsWith(p));
     if (!allowed) {
       return NextResponse.redirect(new URL('/news', request.url));
+    }
+  }
+
+  if (role === 'accounts') {
+    const allowed = accountsAllowed.some(p => pathname.startsWith(p));
+    if (!allowed) {
+      return NextResponse.redirect(new URL('/payouts', request.url));
+    }
+  }
+
+  if (role === 'reporter') {
+    const allowed = reporterAllowed.some(p => pathname.startsWith(p));
+    if (!allowed) {
+      return NextResponse.redirect(new URL('/pitches', request.url));
     }
   }
 

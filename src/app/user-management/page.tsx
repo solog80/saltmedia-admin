@@ -29,6 +29,7 @@ import {
 } from '@/components/ui/select';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2 } from 'lucide-react';
 
@@ -37,6 +38,9 @@ interface User {
   email?: string | null;
   role: string;
   name?: string;
+  phone?: string | null;
+  whatsapp_alerts?: boolean;
+  whatsapp_opted_out_at?: string | null;
 }
 
 interface GetUsersPaginatedResponse {
@@ -50,12 +54,16 @@ interface GetUsersPaginatedResponse {
 interface UpdateUserRolePayload {
   userId: string;
   newRole: string;
+  phone?: string;
+  whatsappAlerts?: boolean;
 }
 
 interface CreateUserPayload {
   email: string;
   password: string;
   role: string;
+  phone?: string;
+  whatsappAlerts?: boolean;
 }
 
 const UserManagementPage = () => {
@@ -63,11 +71,15 @@ const UserManagementPage = () => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [selectedRole, setSelectedRole] = useState('');
+  const [editingPhone, setEditingPhone] = useState('');
+  const [editingWhatsApp, setEditingWhatsApp] = useState(false);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [newRole, setNewRole] = useState('viewer');
+  const [newPhone, setNewPhone] = useState('');
+  const [newWhatsApp, setNewWhatsApp] = useState(false);
 
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -118,6 +130,8 @@ const UserManagementPage = () => {
       setIsEditModalOpen(false);
       setEditingUser(null);
       setSelectedRole('');
+      setEditingPhone('');
+      setEditingWhatsApp(false);
     },
     onError: (err) => {
       console.error("Error updating user role:", err);
@@ -142,6 +156,8 @@ const UserManagementPage = () => {
       setNewEmail('');
       setNewPassword('');
       setNewRole('viewer');
+      setNewPhone('');
+      setNewWhatsApp(false);
     },
     onError: (err) => {
       console.error("Error creating user:", err);
@@ -152,17 +168,38 @@ const UserManagementPage = () => {
   const handleEditClick = (user: User) => {
     setEditingUser(user);
     setSelectedRole(user.role);
+    setEditingPhone(user.phone || '');
+    setEditingWhatsApp(Boolean(user.whatsapp_alerts));
     setIsEditModalOpen(true);
   };
 
   const handleSaveRole = () => {
     if (editingUser && selectedRole) {
-      updateUserRoleMutation.mutate({ userId: editingUser.id, newRole: selectedRole });
+      if (editingWhatsApp && !editingPhone.trim()) {
+        alert('Add a phone number before enabling WhatsApp alerts.');
+        return;
+      }
+      updateUserRoleMutation.mutate({
+        userId: editingUser.id,
+        newRole: selectedRole,
+        phone: editingPhone.trim(),
+        whatsappAlerts: editingWhatsApp,
+      });
     }
   };
 
   const handleCreateUser = () => {
-    createUserMutation.mutate({ email: newEmail, password: newPassword, role: newRole });
+    if (newWhatsApp && !newPhone.trim()) {
+      alert('Add a phone number before enabling WhatsApp alerts.');
+      return;
+    }
+    createUserMutation.mutate({
+      email: newEmail,
+      password: newPassword,
+      role: newRole,
+      phone: newPhone.trim(),
+      whatsappAlerts: newWhatsApp,
+    });
   };
 
   const allUsers = data?.users || [];
@@ -228,19 +265,20 @@ const UserManagementPage = () => {
                   <TableHead className="text-white/80">Email</TableHead>
                   <TableHead className="text-white/80">Name</TableHead>
                   <TableHead className="text-white/80">Role</TableHead>
+                  <TableHead className="text-white/80">WhatsApp</TableHead>
                   <TableHead className="text-right text-white/80">Actions</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {isLoading ? (
                   <TableRow className="border-white/20">
-                    <TableCell colSpan={4} className="h-24 text-center text-white/50">
+                    <TableCell colSpan={5} className="h-24 text-center text-white/50">
                       <Loader2 className="mx-auto h-5 w-5 animate-spin" />
                     </TableCell>
                   </TableRow>
                 ) : isError ? (
                   <TableRow className="border-white/20">
-                    <TableCell colSpan={4} className="h-24 text-center text-red-300">
+                    <TableCell colSpan={5} className="h-24 text-center text-red-300">
                       Error: {error?.message}
                     </TableCell>
                   </TableRow>
@@ -250,6 +288,13 @@ const UserManagementPage = () => {
                       <TableCell className="font-medium text-white">{user.email || 'Anonymous'}</TableCell>
                       <TableCell className="text-white/80">{user.name || 'N/A'}</TableCell>
                       <TableCell className="capitalize text-white/80">{user.role || 'N/A'}</TableCell>
+                      <TableCell className="text-white/60">
+                        {user.whatsapp_alerts
+                          ? user.whatsapp_opted_out_at
+                            ? 'Opted out'
+                            : user.phone || 'Enabled (no phone)'
+                          : 'Off'}
+                      </TableCell>
                       <TableCell className="text-right">
                         <Button
                           variant="ghost"
@@ -264,7 +309,7 @@ const UserManagementPage = () => {
                   ))
                 ) : (
                   <TableRow className="border-white/20">
-                    <TableCell colSpan={4} className="h-24 text-center text-white/50">
+                    <TableCell colSpan={5} className="h-24 text-center text-white/50">
                       No results.
                     </TableCell>
                   </TableRow>
@@ -321,10 +366,28 @@ const UserManagementPage = () => {
                   <SelectItem value="admin">Admin</SelectItem>
                   <SelectItem value="moderator">Moderator</SelectItem>
                   <SelectItem value="editor">Editor</SelectItem>
+                  <SelectItem value="reporter">Reporter</SelectItem>
+                  <SelectItem value="accounts">Accounts</SelectItem>
                   <SelectItem value="viewer">Viewer</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="edit-phone">Phone (WhatsApp)</Label>
+              <Input
+                id="edit-phone"
+                value={editingPhone}
+                onChange={(e) => setEditingPhone(e.target.value)}
+                placeholder="+256 7..."
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-white/80">
+              <Checkbox
+                checked={editingWhatsApp}
+                onCheckedChange={(v) => setEditingWhatsApp(Boolean(v))}
+              />
+              Send Story Desk WhatsApp alerts
+            </label>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsEditModalOpen(false)}>
@@ -375,10 +438,28 @@ const UserManagementPage = () => {
                   <SelectItem value="admin">Admin</SelectItem>
                   <SelectItem value="moderator">Moderator</SelectItem>
                   <SelectItem value="editor">Editor</SelectItem>
+                  <SelectItem value="reporter">Reporter</SelectItem>
+                  <SelectItem value="accounts">Accounts</SelectItem>
                   <SelectItem value="viewer">Viewer</SelectItem>
                 </SelectContent>
               </Select>
             </div>
+            <div className="grid gap-2">
+              <Label htmlFor="newPhone">Phone (WhatsApp)</Label>
+              <Input
+                id="newPhone"
+                value={newPhone}
+                onChange={(e) => setNewPhone(e.target.value)}
+                placeholder="+256 7..."
+              />
+            </div>
+            <label className="flex items-center gap-2 text-sm text-white/80">
+              <Checkbox
+                checked={newWhatsApp}
+                onCheckedChange={(v) => setNewWhatsApp(Boolean(v))}
+              />
+              Send Story Desk WhatsApp alerts
+            </label>
           </div>
           <DialogFooter>
             <Button variant="outline" onClick={() => setIsCreateModalOpen(false)}>

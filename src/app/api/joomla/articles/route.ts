@@ -40,5 +40,13 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: 'Unauthorized: editor or admin access required' }, { status: 403 });
   }
   const body = await request.json();
-  return proxy('createJoomlaArticle', { method: 'POST', body: JSON.stringify(body) });
+  return proxy('createJoomlaArticle', {
+    method: 'POST',
+    body: JSON.stringify(body),
+    headers: {
+      'X-Actor-Id': session.uid,
+      'X-Actor-Role': session.role ?? '',
+      'X-Actor-Email': session.email ?? '',
+    },
+  });
 }

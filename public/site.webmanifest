@@ -1,0 +1,23 @@
+{
+  "name": "Salt Media Management Platform",
+  "short_name": "Salt Media",
+  "description": "Salt Media editorial desk for stories, pitches, audits, reporters and payouts.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#080808",
+  "theme_color": "#7f1d1d",
+  "icons": [
+    {
+      "src": "/salt-media-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/salt-media-apple-icon.png",
+      "sizes": "180x180",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

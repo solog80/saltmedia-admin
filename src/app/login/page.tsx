@@ -47,7 +47,8 @@ export default function LoginPage() {
       }
 
       console.log('Login successful, redirecting based on role:', data.role);
-      window.location.href = data.role === 'editor' ? '/news' : '/home';
+      window.location.href =
+        data.role === 'reporter' ? '/pitches' : data.role === 'editor' ? '/news' : data.role === 'accounts' ? '/payouts' : '/home';
     } catch (err: any) {
       setError(err.message || 'Login failed');
     } finally {
@@ -78,7 +79,8 @@ export default function LoginPage() {
       }
 
       console.log('Google login successful, redirecting based on role:', data.role);
-      window.location.href = data.role === 'editor' ? '/news' : '/home';
+      window.location.href =
+        data.role === 'reporter' ? '/pitches' : data.role === 'editor' ? '/news' : data.role === 'accounts' ? '/payouts' : '/home';
     } catch (err: any) {
       setError(err.message || 'Google sign-in failed');
     } finally {
@@ -106,9 +108,9 @@ export default function LoginPage() {
         <div className="flex flex-col items-center">
           {/* Logo */}
           <img
-            src="/Salt_Media_App_Logo.png"
-            alt="Salt Media Logo"
-            className="mb-6 h-32"
+            src="/SALT-MEDIA-Logo.png"
+            alt="Salt Media"
+            className="mb-6 h-12 w-auto"
           />
 
           {/* Title */}

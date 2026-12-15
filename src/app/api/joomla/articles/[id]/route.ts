@@ -43,7 +43,15 @@ export async function PATCH(request: NextRequest, { params }: RouteContext) {
   }
   const { id } = await params;
   const body = await request.json();
-  return proxy(`updateJoomlaArticle?id=${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+  return proxy(`updateJoomlaArticle?id=${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    body: JSON.stringify(body),
+    headers: {
+      'X-Actor-Id': session.uid,
+      'X-Actor-Role': session.role ?? '',
+      'X-Actor-Email': session.email ?? '',
+    },
+  });
 }
 
 export async function DELETE(request: NextRequest, { params }: RouteContext) {

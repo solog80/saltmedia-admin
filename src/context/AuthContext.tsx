@@ -6,14 +6,18 @@ import { auth } from '@/lib/firebase';
 
 interface AuthContextType {
   user: User | null;
+  uid: string | null;
   role: string | null;
+  isReporter: boolean | null;
   loading: boolean;
   refreshSession: (forceRefresh?: boolean) => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextType>({
   user: null,
+  uid: null,
   role: null,
+  isReporter: null,
   loading: true,
   refreshSession: async () => false,
 });
@@ -168,7 +172,29 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<string | null>(null);
+  const [sessionRole, setSessionRole] = useState<string | null>(null);
+  const [sessionUid, setSessionUid] = useState<string | null>(null);
+  const [sessionIsReporter, setSessionIsReporter] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
+
+  // The server session cookie is what every API route trusts. Use it as a
+  // fallback so client-side role gates still work when the Firebase client SDK
+  // session is missing/stale but the httpOnly cookie is valid.
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/session", { cache: "no-store", credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((body) => {
+        if (cancelled) return;
+        if (body?.role) setSessionRole(String(body.role));
+        if (body?.uid) setSessionUid(String(body.uid));
+        if (typeof body?.isReporter === "boolean") setSessionIsReporter(body.isReporter);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const refreshSession = useCallback(async (forceRefresh = true): Promise<boolean> => {
     return syncCookieFromFirebase(forceRefresh);
@@ -228,7 +254,16 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   }, []);
 
   return (
-    <AuthContext.Provider value={{ user, role, loading, refreshSession }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        uid: sessionUid || user?.uid || null,
+        role: sessionRole || role,
+        isReporter: sessionIsReporter,
+        loading,
+        refreshSession,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );

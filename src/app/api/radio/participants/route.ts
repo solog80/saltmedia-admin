@@ -53,7 +53,7 @@ function endpointOf(channel?: string): string | undefined {
 }
 
 async function loadRoster(force = false): Promise<Roster | null> {
-  if (!force && rosterCache && Date.now() - rosterCache.at < 30_000) {
+  if (!force && rosterCache && Date.now() - rosterCache.at < 300_000) {
     return rosterCache;
   }
   if (!REST_URL || !SERVICE_KEY) return null;
@@ -192,6 +192,7 @@ export async function GET(req: NextRequest) {
     }
 
     const fresh = req.nextUrl.searchParams.get('fresh') === '1';
+    const includeRoster = req.nextUrl.searchParams.get('roster') !== '0';
     const roster = await loadRoster(fresh);
     if (Array.isArray(data?.participants)) {
       data.participants = data.participants.map((p: Record<string, unknown>) => {
@@ -215,7 +216,9 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    data.roster = roster?.entries ?? [];
+    if (includeRoster) {
+      data.roster = roster?.entries ?? [];
+    }
     return NextResponse.json(data, { status: res.status });
   } catch (e) {
     return NextResponse.json(

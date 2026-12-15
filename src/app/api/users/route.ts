@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { verifySession } from '@/lib/firebaseAdmin';
 
 const API_BASE = process.env.API_BASE_URL || '';
 const SERVICE_ROLE_KEY = process.env.SERVICE_ROLE_KEY || '';
@@ -7,6 +8,11 @@ const SERVICE_ROLE_KEY = process.env.SERVICE_ROLE_KEY || '';
  * Proxies user-management ops to the mesh Go service (Supabase master,
  * Firebase Auth + Firestore mirror). Service-role key server-side.
  */
+
+async function requireAdmin(request: NextRequest) {
+  const session = await verifySession(request.cookies.get('firebaseToken')?.value);
+  return session?.role === 'admin' ? session : null;
+}
 
 async function proxy(path: string, init: RequestInit = {}) {
   const res = await fetch(`${API_BASE}/${path}`, {
@@ -28,6 +34,9 @@ async function proxy(path: string, init: RequestInit = {}) {
 }
 
 export async function GET(request: NextRequest) {
+  if (!(await requireAdmin(request))) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   const { searchParams } = new URL(request.url);
   const q = new URLSearchParams();
   const lastVisibleId = searchParams.get('lastVisibleId');
@@ -45,6 +54,9 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
+  if (!(await requireAdmin(request))) {
+    return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  }
   const body = await request.json();
   const action = body?.action;
   delete body?.action;

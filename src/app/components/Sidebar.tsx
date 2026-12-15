@@ -2,23 +2,32 @@
 
 import { useState, useEffect } from 'react';
 import Link from 'next/link';
+import { usePathname } from 'next/navigation';
 import { HugeiconsIcon } from '@hugeicons/react';
 import Home01Icon from '@hugeicons/core-free-icons/dist/esm/Home01Icon';
 import UserGroupIcon from '@hugeicons/core-free-icons/dist/esm/UserGroupIcon';
 import Analytics01Icon from '@hugeicons/core-free-icons/dist/esm/Analytics01Icon';
 import Video01Icon from '@hugeicons/core-free-icons/dist/esm/Video01Icon';
-import { Calendar, Zap, DollarSign, Radio, BarChart3, FileText, Play, Image as ImageIcon, RadioTower, Bell, Newspaper, MessageSquare, PanelLeftClose, PanelLeftOpen, Tv, Mic, Link2, Mail } from 'lucide-react';
+import { Calendar, Zap, DollarSign, Radio, BarChart3, FileText, Play, Image as ImageIcon, RadioTower, Bell, Newspaper, MessageSquare, PanelLeftClose, PanelLeftOpen, Tv, Mic, Link2, Mail, ClipboardCheck, Library, ChevronDown, ChevronRight, Megaphone, Scale, Wallet } from 'lucide-react';
 import LogoutButton from './LogoutButton';
+import { useAuth } from '@/context/AuthContext';
 
 const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean; onClose?: () => void }) => {
+  const { isReporter: isActiveReporter } = useAuth();
   const isEditor = role === 'editor';
   const isModerator = role === 'moderator';
+  const isReporter = role === 'reporter';
+  const isAccounts = role === 'accounts';
+  const pathname = usePathname();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [storyOpen, setStoryOpen] = useState(true);
 
   useEffect(() => {
     const saved = localStorage.getItem('sidebar-collapsed');
     if (saved === 'true') setCollapsed(true);
+    const savedStory = localStorage.getItem('sidebar-story-open');
+    if (savedStory !== null) setStoryOpen(savedStory === 'true');
   }, []);
 
   const toggle = () => {
@@ -27,6 +36,25 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
       return !prev;
     });
   };
+
+  const toggleStory = () => {
+    setStoryOpen((prev) => {
+      localStorage.setItem('sidebar-story-open', String(!prev));
+      return !prev;
+    });
+  };
+
+  const expandForStory = () => {
+    setCollapsed(false);
+    localStorage.setItem('sidebar-collapsed', 'false');
+    setStoryOpen(true);
+    localStorage.setItem('sidebar-story-open', 'true');
+  };
+
+  const isStoryPath = (href: string) =>
+    pathname === href || pathname.startsWith(`${href}/`);
+
+  const storyActive = ['/stories', '/story-audit', '/pitches', '/earnings', '/library', '/reporters', '/payouts', '/appeals'].some(isStoryPath);
 
   const handleNavClick = () => {
     onClose?.();
@@ -67,6 +95,32 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
 
       {/* Nav */}
       <nav className="flex-1 px-2 py-4 space-y-1 overflow-y-auto overflow-x-hidden">
+        {isAccounts ? (
+          <>
+            <SidebarLink href="/payouts" collapsed={collapsed} tooltip="Payouts" onClick={handleNavClick}>
+              <DollarSign size={20} />
+              <span className={collapsed ? 'hidden' : ''}>Payouts</span>
+            </SidebarLink>
+          </>
+        ) : isReporter ? (
+          <>
+            <SidebarLink href="/pitches" collapsed={collapsed} tooltip="Pitch (Story Idea)" onClick={handleNavClick}>
+              <Megaphone size={20} />
+              <span className={collapsed ? 'hidden' : ''}>Pitch (Story Idea)</span>
+            </SidebarLink>
+            <SidebarLink href="/stories" collapsed={collapsed} tooltip="My Stories" onClick={handleNavClick}>
+              <Newspaper size={20} />
+              <span className={collapsed ? 'hidden' : ''}>My Stories</span>
+            </SidebarLink>
+            {isActiveReporter !== false && (
+              <SidebarLink href="/earnings" collapsed={collapsed} tooltip="My Earnings" onClick={handleNavClick}>
+                <Wallet size={20} />
+                <span className={collapsed ? 'hidden' : ''}>My Earnings</span>
+              </SidebarLink>
+            )}
+          </>
+        ) : (
+          <>
         {!isEditor && (
           <SidebarLink href="/home" collapsed={collapsed} tooltip="Dashboard" onClick={handleNavClick}>
             <HugeiconsIcon icon={Home01Icon} size={20} />
@@ -89,6 +143,136 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
           <Newspaper size={20} />
           <span className={collapsed ? 'hidden' : ''}>News</span>
         </SidebarLink>
+        {(isEditor || role === 'admin') && (
+          collapsed ? (
+            <button
+              type="button"
+              onClick={expandForStory}
+              title="Story Desk"
+              className={`flex w-full items-center justify-center rounded-md px-2 py-2 transition-colors ${
+                storyActive ? 'bg-white/10 text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+              }`}
+            >
+              <ClipboardCheck size={20} />
+            </button>
+          ) : (
+            <div>
+              <button
+                type="button"
+                onClick={toggleStory}
+                className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-all ${
+                  storyActive ? 'bg-white/10 text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <ClipboardCheck size={20} />
+                <span className="flex-1 text-left">Story Desk</span>
+                {storyOpen ? (
+                  <ChevronDown size={14} className="text-white/50" />
+                ) : (
+                  <ChevronRight size={14} className="text-white/50" />
+                )}
+              </button>
+              {storyOpen && (
+                <div className="mt-1 space-y-1">
+                  <SidebarLink
+                    href="/pitches"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="Pitch (Story Idea)"
+                    active={isStoryPath('/pitches')}
+                    onClick={handleNavClick}
+                  >
+                    <Megaphone size={14} />
+                    <span>Pitch (Story Idea)</span>
+                  </SidebarLink>
+                  <SidebarLink
+                    href="/stories"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="Stories"
+                    active={isStoryPath('/stories')}
+                    onClick={handleNavClick}
+                  >
+                    <Newspaper size={14} />
+                    <span>Stories</span>
+                  </SidebarLink>
+                  {isActiveReporter !== false && (
+                    <SidebarLink
+                      href="/earnings"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="My Earnings"
+                      active={isStoryPath('/earnings')}
+                      onClick={handleNavClick}
+                    >
+                      <Wallet size={14} />
+                      <span>My Earnings</span>
+                    </SidebarLink>
+                  )}
+                  <SidebarLink
+                    href="/story-audit"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="Review Queue"
+                    active={isStoryPath('/story-audit')}
+                    onClick={handleNavClick}
+                  >
+                    <ClipboardCheck size={14} />
+                    <span>Review Queue</span>
+                  </SidebarLink>
+                  <SidebarLink
+                    href="/library"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="Library"
+                    active={isStoryPath('/library')}
+                    onClick={handleNavClick}
+                  >
+                    <Library size={14} />
+                    <span>Library</span>
+                  </SidebarLink>
+                  {role === 'admin' && (
+                    <>
+                      <SidebarLink
+                        href="/reporters"
+                        collapsed={collapsed}
+                        sub
+                        tooltip="Reporters"
+                        active={isStoryPath('/reporters')}
+                        onClick={handleNavClick}
+                      >
+                        <HugeiconsIcon icon={UserGroupIcon} size={14} />
+                        <span>Reporters</span>
+                      </SidebarLink>
+                      <SidebarLink
+                        href="/payouts"
+                        collapsed={collapsed}
+                        sub
+                        tooltip="Payouts"
+                        active={isStoryPath('/payouts')}
+                        onClick={handleNavClick}
+                      >
+                        <DollarSign size={14} />
+                        <span>Payouts</span>
+                      </SidebarLink>
+                      <SidebarLink
+                        href="/appeals"
+                        collapsed={collapsed}
+                        sub
+                        tooltip="Appeals"
+                        active={isStoryPath('/appeals')}
+                        onClick={handleNavClick}
+                      >
+                        <Scale size={14} />
+                        <span>Appeals</span>
+                      </SidebarLink>
+                    </>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        )}
         <SidebarLink href="/chat" collapsed={collapsed} tooltip="Program Chat" onClick={handleNavClick}>
           <MessageSquare size={20} />
           <span className={collapsed ? 'hidden' : ''}>Program Chat</span>
@@ -167,6 +351,8 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
             </SidebarLink>
           </>
         )}
+          </>
+        )}
       </nav>
 
       {/* Footer */}
@@ -208,11 +394,12 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
   );
 };
 
-function SidebarLink({ href, collapsed, sub, tooltip, onClick, children }: {
+function SidebarLink({ href, collapsed, sub, tooltip, active, onClick, children }: {
   href: string;
   collapsed: boolean;
   sub?: boolean;
   tooltip?: string;
+  active?: boolean;
   onClick?: () => void;
   children: React.ReactNode;
 }) {
@@ -221,7 +408,9 @@ function SidebarLink({ href, collapsed, sub, tooltip, onClick, children }: {
       <Link
         href={href}
         onClick={onClick}
-        className="flex items-center justify-center gap-3 px-2 py-2 text-sm font-medium text-white/80 transition-all hover:bg-white/10 hover:text-white rounded-md"
+        className={`flex items-center justify-center gap-3 px-2 py-2 text-sm font-medium transition-all hover:bg-white/10 hover:text-white rounded-md ${
+          active ? 'bg-white/10 text-white' : 'text-white/80'
+        }`}
         title={tooltip || href}
       >
         {children}
@@ -233,7 +422,9 @@ function SidebarLink({ href, collapsed, sub, tooltip, onClick, children }: {
     <Link
       href={href}
       onClick={onClick}
-      className={`flex items-center gap-3 px-3 py-2 text-sm font-medium text-white/80 transition-all hover:bg-white/10 hover:text-white rounded-md ${sub ? 'pl-10 text-white/60 py-1.5' : ''}`}
+      className={`flex items-center gap-3 rounded-md text-sm font-medium transition-all hover:bg-white/10 hover:text-white ${
+        sub ? 'py-1.5 pl-10' : 'px-3 py-2'
+      } ${active ? 'bg-white/10 text-white' : sub ? 'text-white/60' : 'text-white/80'}`}
     >
       {children}
     </Link>
