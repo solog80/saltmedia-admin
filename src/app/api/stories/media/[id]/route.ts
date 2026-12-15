@@ -12,30 +12,21 @@ export async function GET(request: NextRequest, { params }: RouteContext) {
   }
   const { id } = await params
   try {
-    const range = request.headers.get("range") || ""
     const download = request.nextUrl.searchParams.get("download")
-    const fn = `getStoryMedia?id=${encodeURIComponent(id)}${download ? `&download=${encodeURIComponent(download)}` : ""}`
-    const res = await meshFetch(session, fn, {
-      headers: range ? { Range: range } : undefined,
+    const fn = `signStoryMedia?id=${encodeURIComponent(id)}${download === "1" ? "&download=1" : ""}`
+    const res = await meshFetch(session, fn)
+    const { data, status } = await proxyJson(res)
+    const signedUrl =
+      data && typeof data === "object" && "url" in data && typeof (data as { url?: unknown }).url === "string"
+        ? (data as { url: string }).url
+        : ""
+    if (!res.ok || !signedUrl) {
+      return NextResponse.json(data || { error: "Could not sign media URL" }, { status: res.ok ? 502 : status })
+    }
+    return NextResponse.redirect(signedUrl, {
+      status: 302,
+      headers: { "Cache-Control": "private, no-store" },
     })
-    if (!res.ok && res.status !== 206) {
-      const { data, status } = await proxyJson(res)
-      return NextResponse.json(data, { status })
-    }
-    const headers = new Headers()
-    for (const h of [
-      "content-type",
-      "content-length",
-      "content-range",
-      "accept-ranges",
-      "last-modified",
-      "etag",
-      "content-disposition",
-    ]) {
-      const v = res.headers.get(h)
-      if (v) headers.set(h, v)
-    }
-    return new Response(res.body, { status: res.status, headers })
   } catch (e) {
     return NextResponse.json({ error: String(e) }, { status: 502 })
   }

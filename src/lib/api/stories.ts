@@ -361,19 +361,23 @@ export async function uploadStoryMedia(
   const init = await jsonOrThrow(initRes, "Upload init failed")
   const chunkSize: number = init.chunkSize || 3 * 1024 * 1024
   const total = Math.max(1, Math.ceil(file.size / chunkSize))
+  const directPartBase =
+    typeof init.partUrl === "string" && init.partUrl && typeof init.uploadToken === "string" && init.uploadToken
+      ? `${init.partUrl}?uploadId=${encodeURIComponent(init.uploadId)}&token=${encodeURIComponent(init.uploadToken)}`
+      : null
 
   for (let i = 0; i < total; i++) {
     const start = i * chunkSize
     const end = Math.min(file.size, start + chunkSize)
     const chunk = file.slice(start, end)
-    const res = await fetch(
-      `/api/stories/upload/part?uploadId=${encodeURIComponent(init.uploadId)}&part=${i}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: chunk,
-      },
-    )
+    const partTarget = directPartBase
+      ? `${directPartBase}&part=${i}`
+      : `/api/stories/upload/part?uploadId=${encodeURIComponent(init.uploadId)}&part=${i}`
+    const res = await fetch(partTarget, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: chunk,
+    })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
       throw new Error(body?.error || `Chunk ${i + 1} of ${total} failed`)
@@ -407,6 +411,8 @@ export interface StoryUploadStatus {
   uploadedBytes: number
   uploadedParts: { part: number; bytes: number }[]
   complete: boolean
+  uploadToken?: string
+  partUrl?: string
 }
 
 export async function getStoryUploadStatus(mediaId: string): Promise<StoryUploadStatus> {
@@ -430,6 +436,10 @@ export async function resumeStoryUpload(
   const chunkSize = status.chunkSize || 3 * 1024 * 1024
   const total = Math.max(1, Math.ceil(status.size / chunkSize))
   const existing = new Map(status.uploadedParts.map((p) => [p.part, p.bytes]))
+  const directPartBase =
+    status.partUrl && status.uploadToken
+      ? `${status.partUrl}?uploadId=${encodeURIComponent(status.uploadId)}&token=${encodeURIComponent(status.uploadToken)}`
+      : null
 
   for (let i = 0; i < total; i++) {
     const start = i * chunkSize
@@ -437,14 +447,14 @@ export async function resumeStoryUpload(
     const expectedBytes = end - start
     if (existing.get(i) === expectedBytes) continue
     const chunk = file.slice(start, end)
-    const res = await fetch(
-      `/api/stories/upload/part?uploadId=${encodeURIComponent(status.uploadId)}&part=${i}`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: chunk,
-      },
-    )
+    const partTarget = directPartBase
+      ? `${directPartBase}&part=${i}`
+      : `/api/stories/upload/part?uploadId=${encodeURIComponent(status.uploadId)}&part=${i}`
+    const res = await fetch(partTarget, {
+      method: "POST",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: chunk,
+    })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
       throw new Error(body?.error || `Chunk ${i + 1} of ${total} failed`)
