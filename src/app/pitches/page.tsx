@@ -28,6 +28,7 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Textarea } from "@/components/ui/textarea"
 import { useAuth } from "@/context/AuthContext"
 import UserAvatar from "@/app/components/UserAvatar"
+import { useEditorialRealtime } from "@/lib/hooks/useEditorialRealtime"
 import {
   usePitchAction,
   usePitches,
@@ -107,6 +108,7 @@ export default function PitchesPage() {
   const canManage = role === "editor" || role === "admin"
 
   const [date, setDate] = useState(todayLocal())
+  useEditorialRealtime("pitch")
   const { data: pitches = [], isLoading, isError, error } = usePitches({ date: date || undefined })
   const { data: reporters = [] } = useReporters(canManage)
   const savePitch = useSavePitch()
@@ -376,23 +378,31 @@ export default function PitchesPage() {
                     </div>
                     {p.summary && <p className="mt-2 text-sm text-white/70">{p.summary}</p>}
                     {p.brief && <p className="mt-1 text-xs text-white/50">{p.brief}</p>}
-                    {(p.status === "approved" || p.status === "rejected") &&
+                    {(p.status === "approved" || p.status === "rejected" || p.status === "converted") &&
                       (p.reviewed_by_name || p.reviewed_by_email || p.reviewed_by) && (
-                        <div className="mt-1 flex items-center gap-2 text-xs text-white/40">
+                        <div className="mt-2 inline-flex flex-wrap items-center gap-2 rounded-md border border-white/10 bg-white/5 px-2.5 py-1 text-xs text-white/60">
                           <UserAvatar
                             name={p.reviewed_by_name || p.reviewed_by_email || p.reviewed_by}
                             src={p.reviewed_by_image}
                             size={20}
                           />
                           <span>
-                            {reviewerIsCreator
-                              ? p.status === "rejected"
-                                ? "Pitched and rejected by"
-                                : "Pitched and approved by"
-                              : p.status === "rejected"
-                                ? "Rejected by"
-                                : "Approved by"}{" "}
-                            <span className="text-white/70">
+                            <span
+                              className={
+                                p.status === "rejected"
+                                  ? "font-medium text-red-300"
+                                  : "font-medium text-green-300"
+                              }
+                            >
+                              {reviewerIsCreator
+                                ? p.status === "rejected"
+                                  ? "Pitched & rejected by"
+                                  : "Pitched & approved by"
+                                : p.status === "rejected"
+                                  ? "Rejected by"
+                                  : "Approved by"}
+                            </span>{" "}
+                            <span className="font-medium text-white">
                               {p.reviewed_by_name || p.reviewed_by_email || p.reviewed_by}
                             </span>
                             {p.reviewed_by_role ? ` (${p.reviewed_by_role})` : ""}

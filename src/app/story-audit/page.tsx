@@ -11,6 +11,7 @@ import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import PlatformFilter from "@/app/components/stories/PlatformFilter"
 import UserAvatar from "@/app/components/UserAvatar"
+import { useEditorialRealtime } from "@/lib/hooks/useEditorialRealtime"
 import { useAuditQueue } from "@/lib/api/storyAudit"
 import type { FilingStatus, Platform, Story, StoryStatus } from "@/lib/api/stories"
 
@@ -124,6 +125,7 @@ function groupStories(stories: Story[]): Group[] {
 export default function StoryAuditPage() {
   const [date, setDate] = useState(todayLocal())
   const [platformFilter, setPlatformFilter] = useState("")
+  useEditorialRealtime("story")
   const { data, isLoading, isError, error } = useAuditQueue(date)
   const filteredStories = useMemo(() => {
     const stories = data?.stories || []
@@ -241,11 +243,15 @@ export default function StoryAuditPage() {
                             <Badge className={STATUS_CLASS[story.status]}>{STATUS_LABEL[story.status]}</Badge>
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
-                            {(story.story_filings || []).map((f) => (
-                              <Badge key={f.id} className={FILING_CLASS[f.status]}>
-                                {PLATFORM_LABEL[f.platform] || f.platform} · {FILING_LABEL[f.status]}
-                              </Badge>
-                            ))}
+                            {(story.story_filings || []).map((f) => {
+                              const reviewer = f.reviewed_by_name || f.reviewed_by_email
+                              return (
+                                <Badge key={f.id} className={FILING_CLASS[f.status]}>
+                                  {PLATFORM_LABEL[f.platform] || f.platform} · {FILING_LABEL[f.status]}
+                                  {f.status !== "pending" && reviewer ? ` by ${reviewer}` : ""}
+                                </Badge>
+                              )
+                            })}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/50">
                             {story.program && <span>{story.program}</span>}

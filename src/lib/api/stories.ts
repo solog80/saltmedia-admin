@@ -35,6 +35,7 @@ export interface StoryFiling {
   review_reason_code?: string | null
   rejection_state?: "none" | "provisional" | "confirmed" | "overturned"
   second_reviewer_id?: string | null
+  second_reviewer_name?: string | null
   second_reviewed_at?: string | null
   review_escalated_at?: string | null
   daily_audit_id?: string | null
@@ -71,7 +72,7 @@ export interface StoryDownloadJob {
   id: string
   story_id: string
   source_url: string
-  provider: "direct" | "dropbox" | "google_drive" | "wetransfer" | "transfernow"
+  provider: "direct" | "dropbox" | "google_drive" | "wetransfer" | "transfernow" | "fromsmash"
   status: StoryDownloadStatus
   attempts: number
   progress: number

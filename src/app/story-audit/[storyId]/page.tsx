@@ -38,6 +38,7 @@ import { Textarea } from "@/components/ui/textarea"
 import RichTextEditor from "@/app/components/news/RichTextEditor"
 import UserAvatar from "@/app/components/UserAvatar"
 import { useAuth } from "@/context/AuthContext"
+import { useEditorialRealtime } from "@/lib/hooks/useEditorialRealtime"
 import {
   createStoryMediaShareLink,
   downloadMediaUrl,
@@ -149,6 +150,7 @@ const FILING_CLASS: Record<FilingStatus, string> = {
 export default function StoryAuditDetailPage({ params }: { params: Promise<{ storyId: string }> }) {
   const { storyId } = use(params)
   const { uid, role } = useAuth()
+  useEditorialRealtime("story")
   const [copiedMediaLinkId, setCopiedMediaLinkId] = useState<string | null>(null)
   const storyQuery = useStory(storyId)
   const story = storyQuery.data
@@ -447,9 +449,19 @@ export default function StoryAuditDetailPage({ params }: { params: Promise<{ sto
                   </Badge>
                 )}
                 <span className="text-xs text-white/50">weight {f.weight}</span>
-                {f.reviewed_at && (
-                  <span className="text-xs text-white/40">
-                    reviewed {new Date(f.reviewed_at).toLocaleString()}
+                {(f.reviewed_by_name || f.reviewed_by_email || f.reviewed_at) && f.status !== "pending" && (
+                  <span className="text-xs text-white/60">
+                    {FILING_LABEL[f.status].toLowerCase()}
+                    {f.reviewed_by_name || f.reviewed_by_email ? (
+                      <>
+                        {" "}
+                        by{" "}
+                        <span className="font-medium text-white">
+                          {f.reviewed_by_name || f.reviewed_by_email}
+                        </span>
+                      </>
+                    ) : null}
+                    {f.reviewed_at ? ` · ${new Date(f.reviewed_at).toLocaleString()}` : ""}
                   </span>
                 )}
               </div>
@@ -464,8 +476,10 @@ export default function StoryAuditDetailPage({ params }: { params: Promise<{ sto
               )}
               {f.review_note && <p className="mt-1 text-xs text-white/60">Note: {f.review_note}</p>}
               {f.second_reviewed_at && (
-                <p className="mt-1 text-xs text-white/40">
-                  Second review: {new Date(f.second_reviewed_at).toLocaleString()}
+                <p className="mt-1 text-xs text-white/50">
+                  Second review
+                  {f.second_reviewer_name ? ` by ${f.second_reviewer_name}` : ""}:{" "}
+                  {new Date(f.second_reviewed_at).toLocaleString()}
                 </p>
               )}
 
