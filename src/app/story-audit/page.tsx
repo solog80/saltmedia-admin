@@ -126,7 +126,7 @@ export default function StoryAuditPage() {
   const [date, setDate] = useState(todayLocal())
   const [platformFilter, setPlatformFilter] = useState("")
   useEditorialRealtime("story")
-  const { data, isLoading, isError, error } = useAuditQueue(date)
+  const { data, isLoading, isError, error } = useAuditQueue(date || "all")
   const filteredStories = useMemo(() => {
     const stories = data?.stories || []
     if (!platformFilter) return stories
@@ -145,16 +145,32 @@ export default function StoryAuditPage() {
             Review each filing: approve or reject it. Approved filings count immediately; closing the day archives and locks it.
           </p>
         </div>
-        <div className="w-full sm:w-44">
-          <Label htmlFor="audit-date" className="text-white/60">
-            Audit day
-          </Label>
-          <Input
-            id="audit-date"
-            type="date"
-            value={date}
-            onChange={(e) => setDate(e.target.value || todayLocal())}
-          />
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-44">
+            <Label htmlFor="audit-date" className="text-white/60">
+              Audit day
+            </Label>
+            <Input
+              id="audit-date"
+              type="date"
+              value={date}
+              onChange={(e) => setDate(e.target.value)}
+            />
+          </div>
+          {date ? (
+            <Button variant="ghost" size="sm" onClick={() => setDate("")} className="h-9 text-white/60">
+              All days
+            </Button>
+          ) : (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setDate(todayLocal())}
+              className="h-9 text-white/70"
+            >
+              Today
+            </Button>
+          )}
         </div>
       </div>
 
@@ -181,7 +197,8 @@ export default function StoryAuditPage() {
         <div className="frosted-glass py-12 text-center">
           <ClipboardCheck className="mx-auto mb-3 text-white/30" size={28} />
           <p className="text-sm text-white/50">
-            No {platformFilter ? `${PLATFORM_LABEL[platformFilter as Platform]} ` : ""}stories for {date}.
+            No {platformFilter ? `${PLATFORM_LABEL[platformFilter as Platform]} ` : ""}stories
+            {date ? ` for ${date}` : ""}.
           </p>
         </div>
       )}
@@ -254,6 +271,7 @@ export default function StoryAuditPage() {
                             })}
                           </div>
                           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-white/50">
+                            {!date && story.story_date && <span>{story.story_date}</span>}
                             {story.program && <span>{story.program}</span>}
                             <span>
                               {media.length} media file{media.length === 1 ? "" : "s"}
