@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import Hls from 'hls.js';
 import BroadcastTabs from './BroadcastTabs';
 import { mesh, BROADCAST_CONFIG_TABLE } from '@/lib/mesh';
@@ -42,15 +42,37 @@ function getWhepPathFromStreamUrl(raw?: string): string | null {
   return null;
 }
 
+const WHEP_PROXY_BASE = (
+  process.env.NEXT_PUBLIC_WHEP_PROXY_BASE ||
+  'https://webrtc.salttvug.com'
+).replace(/\/$/, '');
+
 function normalizeWhepUrl(raw?: string): string | null {
   const value = raw?.trim();
   if (!value || !value.includes('/whep')) return null;
-  if (value.startsWith('/')) return value;
-  try {
-    const u = new URL(value);
-    return `/api/whep${u.pathname}${u.search}`;
-  } catch {}
-  return null;
+  let pathname = value;
+  let search = '';
+  if (value.startsWith('/')) {
+    const q = value.indexOf('?');
+    pathname = q >= 0 ? value.slice(0, q) : value;
+    search = q >= 0 ? value.slice(q) : '';
+  } else {
+    try {
+      const u = new URL(value);
+      pathname = u.pathname;
+      search = u.search;
+    } catch {
+      return null;
+    }
+  }
+  for (const prefix of ['/api/v1/bff/whep', '/api/whep']) {
+    if (pathname === prefix || pathname.startsWith(`${prefix}/`)) {
+      pathname = pathname.slice(prefix.length);
+      break;
+    }
+  }
+  if (!pathname.startsWith('/')) pathname = `/${pathname}`;
+  return `${WHEP_PROXY_BASE}${pathname}${search}`;
 }
 
 function StreamPreview({ snapshot, streamUrl, hlsUrl, isLive }: { snapshot?: string; streamUrl?: string; hlsUrl?: string; isLive?: boolean }) {
@@ -70,100 +92,195 @@ function StreamPreview({ snapshot, streamUrl, hlsUrl, isLive }: { snapshot?: str
 
 function WhepPreview({ src, snapshot }: { src: string; snapshot?: string }) {
   const videoRef = useRef<HTMLVideoElement | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [connected, setConnected] = useState(false);
+  const [reconnecting, setReconnecting] = useState(false);
+  const [everConnected, setEverConnected] = useState(false);
 
   useEffect(() => {
     const video = videoRef.current;
     if (!video) return;
-    let closed = false;
+    let disposed = false;
     let reader: any = null;
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let failTimer: ReturnType<typeof setTimeout> | null = null;
-    let gotTrack = false;
-    setFailed(false);
-
-    const scheduleFallback = () => {
-      if (closed || gotTrack || failTimer) return;
-      failTimer = setTimeout(() => {
-        if (!closed && !gotTrack) setFailed(true);
-      }, 12000);
-    };
-
-    const start = () => {
-      if (closed) return;
-      const Reader = (window as any).MediaMTXWebRTCReader;
-      if (!Reader) {
-        timer = setTimeout(start, 100);
-        return;
-      }
-      try {
-        scheduleFallback();
-        reader = new Reader({
-          url: absoluteSrc,
-          onError: () => {
-            scheduleFallback();
-          },
-          onTrack: (evt: RTCTrackEvent) => {
-            gotTrack = true;
-            if (failTimer) {
-              clearTimeout(failTimer);
-              failTimer = null;
-            }
-            setFailed(false);
-            if (video && evt.streams[0]) {
-              video.srcObject = evt.streams[0];
-              video.play().catch(() => {});
-            }
-          },
-        });
-      } catch {
-        scheduleFallback();
-      }
-    };
-
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
+    let attemptTimer: ReturnType<typeof setTimeout> | null = null;
+    let attempt = 0;
+    let hasTrack = false;
+    let hasConnectedOnce = false;
     const absoluteSrc = new URL(src, window.location.href).toString();
 
-    let script = document.querySelector<HTMLScriptElement>('script[data-whep-reader]');
-    if (!script) {
-      script = document.createElement('script');
-      script.src = '/reader.js';
-      script.async = true;
-      script.dataset.whepReader = 'true';
-      script.onload = start;
-      script.onerror = () => setFailed(true);
-      document.head.appendChild(script);
-    } else {
-      start();
-    }
+    setConnected(false);
+    setReconnecting(false);
+    setEverConnected(false);
+    video.srcObject = null;
+
+    const cleanupReader = () => {
+      if (reader) {
+        try {
+          reader.close();
+        } catch {}
+        reader = null;
+      }
+      if (attemptTimer) {
+        clearTimeout(attemptTimer);
+        attemptTimer = null;
+      }
+    };
+
+    const scheduleRetry = (delayMs?: number) => {
+      if (disposed) return;
+      cleanupReader();
+      if (hasTrack) {
+        hasTrack = false;
+        setConnected(false);
+        video.srcObject = null;
+      }
+      // Only call it a reconnect after the preview has successfully shown
+      // video once; initial 404s while presenter5_whep is warming up are not
+      // a failed reconnection.
+      setReconnecting(hasConnectedOnce);
+      const backoff = [250, 400, 800, 1500, 3000];
+      const delay = delayMs ?? backoff[Math.min(attempt, backoff.length - 1)];
+      attempt += 1;
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        if (!disposed) start();
+      }, delay);
+    };
+
+    const loadScript = (): Promise<void> =>
+      new Promise((resolve, reject) => {
+        if ((window as any).MediaMTXWebRTCReader) {
+          resolve();
+          return;
+        }
+        const existing = document.querySelector<HTMLScriptElement>('script[data-whep-reader]');
+        if (existing && existing.dataset.whepFailed !== 'true') {
+          if (existing.dataset.whepLoaded === 'true') resolve();
+          else {
+            existing.addEventListener('load', () => resolve(), { once: true });
+            existing.addEventListener('error', () => reject(new Error('reader script failed')), { once: true });
+          }
+          return;
+        }
+        if (existing) existing.remove();
+        const script = document.createElement('script');
+        script.src = '/reader.js';
+        script.async = true;
+        script.dataset.whepReader = 'true';
+        script.addEventListener('load', () => {
+          script.dataset.whepLoaded = 'true';
+          resolve();
+        }, { once: true });
+        script.addEventListener('error', () => {
+          script.dataset.whepFailed = 'true';
+          reject(new Error('reader script failed'));
+        }, { once: true });
+        document.head.appendChild(script);
+      });
+
+    const start = async () => {
+      if (disposed) return;
+      try {
+        await loadScript();
+      } catch {
+        if (!disposed) scheduleRetry(1000);
+        return;
+      }
+      if (disposed) return;
+      const Reader = (window as any).MediaMTXWebRTCReader;
+      if (!Reader) {
+        scheduleRetry(1000);
+        return;
+      }
+      cleanupReader();
+      let r: any = null;
+      try {
+        r = new Reader({
+          url: absoluteSrc,
+          onError: () => {
+            if (!disposed && reader === r) scheduleRetry();
+          },
+          onTrack: (evt: RTCTrackEvent) => {
+            if (disposed || reader !== r) return;
+            const stream = evt.streams?.[0];
+            if (!stream) return;
+            hasTrack = true;
+            hasConnectedOnce = true;
+            setEverConnected(true);
+            attempt = 0;
+            if (attemptTimer) {
+              clearTimeout(attemptTimer);
+              attemptTimer = null;
+            }
+            setConnected(true);
+            setReconnecting(false);
+            if (video.srcObject !== stream) {
+              video.srcObject = stream;
+              video.play().catch(() => {});
+            }
+            stream.getTracks().forEach((track: MediaStreamTrack) => {
+              track.addEventListener(
+                'ended',
+                () => {
+                  if (!disposed && reader === r) scheduleRetry();
+                },
+                { once: true },
+              );
+            });
+          },
+        });
+        reader = r;
+        // No track within 8s means the WHEP session is stuck; start a fresh one.
+        attemptTimer = setTimeout(() => {
+          if (!disposed && reader === r && !hasTrack) scheduleRetry();
+        }, 8000);
+      } catch {
+        scheduleRetry();
+      }
+    };
+
+    start();
 
     return () => {
-      closed = true;
-      if (timer) clearTimeout(timer);
-      if (failTimer) clearTimeout(failTimer);
-      reader?.close();
+      disposed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      cleanupReader();
       video.srcObject = null;
     };
   }, [src]);
 
-  if (failed) {
-    const url = snapshot ? `data:image/jpeg;base64,${snapshot}` : null;
-    return url ? <img src={url} className="w-full h-full object-contain" alt="" /> : <ColorBars />;
-  }
-
+  const fallback = snapshot ? `data:image/jpeg;base64,${snapshot}` : null;
   return (
-    <video
-      ref={videoRef}
-      className="w-full h-full object-contain"
-      autoPlay
-      controls
-      muted
-      playsInline
-      onClick={(event) => {
-        const video = event.currentTarget;
-        video.muted = false;
-        video.play().catch(() => {});
-      }}
-    />
+    <div className="relative w-full h-full">
+      <video
+        ref={videoRef}
+        className="w-full h-full object-contain"
+        autoPlay
+        controls
+        muted
+        playsInline
+        onClick={(event) => {
+          const video = event.currentTarget;
+          video.muted = false;
+          video.play().catch(() => {});
+        }}
+      />
+      {!connected && (
+        <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-black/40">
+          {fallback ? (
+            <img src={fallback} className="w-full h-full object-contain" alt="" />
+          ) : (
+            <ColorBars />
+          )}
+          {reconnecting && everConnected && (
+            <span className="absolute bottom-2 left-2 rounded bg-black/60 px-2 py-0.5 text-[10px] text-white/70">
+              Reconnecting preview…
+            </span>
+          )}
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -205,8 +322,80 @@ function HlsPreview({ src, snapshot }: { src: string; snapshot?: string }) {
   return <video ref={videoRef} className="w-full h-full object-contain" autoPlay muted playsInline />;
 }
 
-type BroadcastStatus = { id: string; uid?: string; broadcasterName?: string; isLive: boolean; uptime: number; bitrate: number; rttMs: number; packetsDropped: number; returnFeedUrl: string; streamUrl?: string; snapshot?: string; hlsUrl?: string; talkbackActive: boolean; lastSeen?: { toDate: () => Date }; lastSeenMs?: number | null; };
+type BroadcastStatus = { id: string; uid?: string; broadcasterName?: string; isLive: boolean; uptime: number; bitrate: number; rttMs: number; packetsDropped: number; bondingActive: boolean; bondingWifi: boolean; bondingCell: boolean; wifiBps: number; cellBps: number; audioLeftDb: number; audioRightDb: number; batteryTemp: number; thermalStatus: string; returnFeedUrl: string; streamUrl?: string; snapshot?: string; hlsUrl?: string; talkbackActive: boolean; lastSeen?: { toDate: () => Date }; lastSeenMs?: number | null; };
 type BroadcastConfig = Record<string, any>;
+function audioDbNumber(value: any): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.max(-60, Math.min(0, n)) : -60;
+}
+
+function AudioOverlay({ left, right }: { left: number; right: number }) {
+  const pct = (db: number) => Math.max(0, Math.min(100, ((db + 60) / 60) * 100));
+  const bar = (label: string, db: number) => (
+    <div className="flex flex-col items-center gap-0.5">
+      <div className="relative h-14 w-1.5 overflow-hidden rounded-full bg-white/15">
+        <div
+          className="absolute inset-0 rounded-full transition-[clip-path] duration-100 ease-linear"
+          style={{
+            background: 'linear-gradient(to top, #22c55e 0%, #22c55e 48%, #eab308 76%, #ef4444 100%)',
+            clipPath: `inset(${100 - pct(db)}% 0 0 0)`,
+          }}
+        />
+      </div>
+      <span className="text-[8px] font-semibold leading-none text-white/55">{label}</span>
+    </div>
+  );
+  return (
+    <div className="pointer-events-none absolute right-2 bottom-7 z-10 flex items-end gap-1 rounded-md bg-black/45 px-1.5 py-1 backdrop-blur-sm">
+      {bar('L', left)}
+      {bar('R', right)}
+    </div>
+  );
+}
+
+function formatMbps(bps: number): string {
+  const mbps = bps / 1_000_000;
+  if (mbps >= 100) return `${mbps.toFixed(0)}Mbps`;
+  if (mbps >= 0.1) return `${mbps.toFixed(1)}Mbps`;
+  return `${mbps.toFixed(2)}Mbps`;
+}
+
+function formatRuntime(seconds: number): string {
+  const total = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  const two = (n: number) => String(n).padStart(2, '0');
+  return `${two(h)}:${two(m)}:${two(s)}`;
+}
+
+function thermalColor(status: string): string {
+  switch (status.toUpperCase()) {
+    case 'NONE':
+    case 'LIGHT':
+      return 'text-emerald-400';
+    case 'MODERATE':
+    case 'SEVERE':
+      return 'text-amber-400';
+    case 'CRITICAL':
+    case 'EMERGENCY':
+    case 'SHUTDOWN':
+      return 'text-red-400';
+    default:
+      return 'text-white/45';
+  }
+}
+
+function BatteryIcon() {
+  return (
+    <svg width="13" height="9" viewBox="0 0 24 12" fill="none" className="shrink-0" aria-hidden="true">
+      <rect x="1" y="1" width="19" height="10" rx="2.5" stroke="currentColor" strokeWidth="1.6" />
+      <rect x="3" y="3" width="12" height="6" rx="1.2" fill="currentColor" />
+      <rect x="21.5" y="4" width="2.2" height="4" rx="1" fill="currentColor" />
+    </svg>
+  );
+}
+
 function statusFromRow(row: any): BroadcastStatus {
   const lastSeenMs = row.last_seen ? new Date(row.last_seen).getTime() : null;
   return {
@@ -218,6 +407,15 @@ function statusFromRow(row: any): BroadcastStatus {
     bitrate: Number(row.bitrate) || 0,
     rttMs: Number(row.rtt_ms) || 0,
     packetsDropped: Number(row.packets_dropped) || 0,
+    bondingActive: row.bonding_active === true,
+    bondingWifi: row.bonding_wifi === true,
+    bondingCell: row.bonding_cell === true,
+    wifiBps: Number(row.wifi_bps) || 0,
+    cellBps: Number(row.cell_bps) || 0,
+    audioLeftDb: audioDbNumber(row.audio_left_db),
+    audioRightDb: audioDbNumber(row.audio_right_db),
+    batteryTemp: Number(row.battery_temp) || 0,
+    thermalStatus: String(row.thermal_status || 'UNKNOWN'),
     returnFeedUrl: row.return_feed_url || '',
     streamUrl: row.stream_url || '',
     hlsUrl: row.hls_url || '',
@@ -230,8 +428,8 @@ function statusFromRow(row: any): BroadcastStatus {
 function DestForm({ form, setForm, onSave, onCancel }: any) {
   const isSrt = form.protocol === 'srt';
   const isWebRtc = form.protocol === 'webrtc';
-  return <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50" onClick={onCancel}>
-    <div className="bg-gray-900 rounded-lg p-6 w-full max-w-md space-y-3" onClick={e => e.stopPropagation()}>
+  return <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-[60]" onClick={onCancel}>
+    <div className="frosted-glass border border-white/20 rounded-lg p-6 w-full max-w-md space-y-3 text-white" onClick={e => e.stopPropagation()}>
       <h3 className="text-white font-semibold">{form.id ? 'Edit' : 'Add'} Destination</h3>
       <input className="w-full bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" placeholder="Name" value={form.name||''} onChange={e => setForm({...form, name: e.target.value})} />
       <select className="w-full bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" value={form.protocol||'srt'} onChange={e => setForm({...form, protocol: e.target.value})}>
@@ -246,6 +444,38 @@ function DestForm({ form, setForm, onSave, onCancel }: any) {
           <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" placeholder="Stream ID" value={form.streamId||''} onChange={e => setForm({...form, streamId: e.target.value})} />
           <input className="col-span-2 bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" placeholder="Passphrase" value={form.passphrase||''} onChange={e => setForm({...form, passphrase: e.target.value})} />
           <input className="col-span-2 bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="20" step="10" placeholder="SRT latency (ms)" value={form.latencyMs ?? 200} onChange={e => setForm({...form, latencyMs: Number(e.target.value)})} />
+          <label className="col-span-2 flex items-center gap-2 text-sm text-white/80 cursor-pointer">
+            <input type="checkbox" checked={form.bonding||false} onChange={e => setForm({...form, bonding: e.target.checked})} /> SRTLA bonding (Wi-Fi + cellular + Ethernet)
+          </label>
+          {form.bonding && (
+            <>
+              <label className="col-span-2 flex items-center gap-2 text-sm text-white/80 cursor-pointer">
+                <input type="checkbox" checked={form.adaptiveWeights !== false} onChange={e => setForm({...form, adaptiveWeights: e.target.checked})} /> Adaptive link weights (throughput / RTT / loss)
+              </label>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-medium text-white/60">Wi-Fi weight <span className="text-white/35">(0 disables)</span></label>
+                <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="0" max="1000" placeholder="100" value={form.wifiWeight ?? 100} onChange={e => setForm({...form, wifiWeight: Number(e.target.value)})} />
+              </div>
+              <div className="flex flex-col gap-1">
+                <label className="text-[11px] font-medium text-white/60">Cellular weight <span className="text-white/35">(0 disables)</span></label>
+                <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="0" max="1000" placeholder="100" value={form.cellWeight ?? 100} onChange={e => setForm({...form, cellWeight: Number(e.target.value)})} />
+              </div>
+              <div className="col-span-2 flex flex-col gap-1">
+                <label className="text-[11px] font-medium text-white/60">Ethernet weight <span className="text-white/35">(0 disables)</span></label>
+                <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="0" max="1000" placeholder="100" value={form.ethernetWeight ?? 100} onChange={e => setForm({...form, ethernetWeight: Number(e.target.value)})} />
+              </div>
+              {form.adaptiveWeights !== false && (
+                <div className="col-span-2 flex flex-col gap-1">
+                  <label className="text-[11px] font-medium text-white/60">Minimum link weight <span className="text-white/35">(% of base weight, 0 = none)</span></label>
+                  <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="0" max="100" placeholder="10" value={form.minWeightPercent ?? 10} onChange={e => setForm({...form, minWeightPercent: Number(e.target.value)})} />
+                </div>
+              )}
+              <div className="col-span-2 flex flex-col gap-1">
+                <label className="text-[11px] font-medium text-white/60">Redundancy copies <span className="text-white/35">(1 = normal, 2 = duplicate packet on two links)</span></label>
+                <input className="bg-white/10 border border-white/20 rounded px-3 py-2 text-white text-sm" type="number" min="1" max="3" placeholder="1" value={form.redundancyCopies ?? 1} onChange={e => setForm({...form, redundancyCopies: Number(e.target.value)})} />
+              </div>
+            </>
+          )}
         </div>
       ) : isWebRtc ? (
         <div className="space-y-2">
@@ -273,6 +503,8 @@ export default function BroadcastPage() {
   const [config, setConfig] = useState<BroadcastConfig | null>(null);
   const [saving, setSaving] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [configOpen, setConfigOpen] = useState(false);
+  const [configTab, setConfigTab] = useState('preview');
   const [showDestForm, setShowDestForm] = useState(false);
   const [destForm, setDestForm] = useState<any>({protocol:'srt'});
   const [editDest, setEditDest] = useState<any>(null);
@@ -527,6 +759,16 @@ export default function BroadcastPage() {
     if (next.protocol === 'srt') {
       const latency = Number(next.latencyMs);
       next.latencyMs = Number.isFinite(latency) && latency >= 20 ? latency : 200;
+      const clampInt = (v: any, min: number, max: number, fallback: number) => {
+        const n = Number(v);
+        return Number.isFinite(n) ? Math.min(max, Math.max(min, Math.round(n))) : fallback;
+      };
+      next.wifiWeight = clampInt(next.wifiWeight, 0, 1000, 100);
+      next.cellWeight = clampInt(next.cellWeight, 0, 1000, 100);
+      next.ethernetWeight = clampInt(next.ethernetWeight, 0, 1000, 100);
+      next.adaptiveWeights = next.adaptiveWeights !== false;
+      next.minWeightPercent = clampInt(next.minWeightPercent, 0, 100, 10);
+      next.redundancyCopies = clampInt(next.redundancyCopies, 1, 3, 1);
     }
     if (next.isDefault) {
       dests = dests.map((d: any) => ({ ...d, isDefault: false }));
@@ -607,6 +849,13 @@ export default function BroadcastPage() {
     { key: 'destinations', label: 'Destinations', fields: [] },
   ];
 
+  const configTabs = [
+    { key: 'preview', label: 'Preview' },
+    ...tvSections.filter((s: any) => s.key !== 'destinations').map((s: any) => ({ key: s.key, label: s.label })),
+    { key: 'destinations', label: 'Destinations' },
+    { key: 'radio', label: 'Radio' },
+  ];
+
   const saveLock = (key: string, locked: boolean) => {
     const locks = { ...(config?.locks || {}), [key]: locked };
     setConfig({ ...(config || {}), locks });
@@ -662,6 +911,13 @@ export default function BroadcastPage() {
     );
   };
 
+  const closeConfig = () => {
+    setConfigOpen(false);
+    setSelectedId(null);
+    setShowDestForm(false);
+    setEditDest(null);
+  };
+
   return (
     <div className="p-6 space-y-6">
       <BroadcastTabs />
@@ -671,8 +927,6 @@ export default function BroadcastPage() {
           <p className="text-sm text-white/50">Broadcast monitor and remote device configuration</p>
         </div>
       </div>
-      {showDestForm && <DestForm form={destForm} setForm={setDestForm} onSave={saveDest} onCancel={() => { setShowDestForm(false); setEditDest(null); }} />}
-
       <section>
         <h2 className="text-lg font-semibold text-white/90 mb-3">Devices <span className="text-xs text-white/40 font-normal">(realtime)</span></h2>
         {devices.length === 0 ? <p className="text-white/50">No devices reporting</p> : (
@@ -682,15 +936,56 @@ export default function BroadcastPage() {
               const stale = lastSeen && Date.now() - lastSeen.getTime() > 120_000;
               const isSel = selectedId === device.id;
               return (
-                <div key={device.id} className={`bg-white/5 rounded-lg border overflow-hidden cursor-pointer transition-all ${isSel ? 'ring-2 ring-amber-500' : ''} ${stale ? 'border-yellow-500/30' : 'border-white/10'}`} onClick={() => setSelectedId(device.id)}>
+                <div key={device.id} className={`bg-white/5 rounded-lg border overflow-hidden cursor-pointer transition-all ${isSel ? 'ring-2 ring-amber-500' : ''} ${stale ? 'border-yellow-500/30' : 'border-white/10'}`} onClick={() => { setSelectedId(device.id); setConfigOpen(true); setConfigTab('preview'); setShowDestForm(false); setEditDest(null); }}>
                   <div className="bg-black relative" style={{ aspectRatio:'16/9' }}>
                     {<StreamPreview snapshot={device.snapshot} streamUrl={device.streamUrl} hlsUrl={device.hlsUrl} isLive={device.isLive} />}
-                    <div className="absolute top-2 left-2"><span className={`px-1.5 py-0.5 rounded text-xs font-bold ${device.isLive ? 'bg-red-500 text-white' : stale ? 'bg-yellow-500/80 text-black' : 'bg-white/10 text-white/60'}`}>{device.isLive ? 'LIVE' : stale ? 'STALE' : 'OFF'}</span></div>
+                    <div className="absolute top-2 left-2 z-10"><span className={`px-1.5 py-0.5 rounded text-xs font-bold ${device.isLive ? 'bg-red-500 text-white' : stale ? 'bg-yellow-500/80 text-black' : 'bg-white/10 text-white/60'}`}>{device.isLive ? 'LIVE' : stale ? 'STALE' : 'OFF'}</span></div>
+                    {device.isLive && <AudioOverlay left={device.audioLeftDb} right={device.audioRightDb} />}
                     {device.streamUrl && <div className="absolute bottom-0 left-0 right-0 p-1 bg-gradient-to-t from-black/80 to-transparent"><code className="text-blue-400 text-[10px] break-all select-all leading-tight block truncate">{device.streamUrl}</code></div>}
                   </div>
                   <div className="p-2 space-y-1">
                     <div className="font-medium text-white text-sm truncate">{device.broadcasterName||device.id}</div>
-                    <div className="flex gap-2 text-[11px] text-white/50"><span>↑ {device.bitrate>0?`${(device.bitrate/1e6).toFixed(1)}M`:'-'}</span><span>⏱ {device.uptime>0?`${Math.floor(device.uptime/60)}m`:'-'}</span><span>↔ {device.rttMs>0?`${device.rttMs.toFixed(0)}ms`:'-'}</span></div>
+                    <div
+                      className="flex w-full min-w-0 items-center overflow-hidden whitespace-nowrap text-white/55"
+                      style={{ containerType: 'inline-size' } as CSSProperties}
+                    >
+                      {device.isLive && device.bondingActive ? (
+                        <div
+                          className="flex w-full min-w-0 items-center overflow-hidden whitespace-nowrap"
+                          style={{ fontSize: 'clamp(8px, 3cqw, 11px)', gap: '0.32em', lineHeight: 1.25 }}
+                          title="Bonded uplink = WiFi + SIM combined"
+                        >
+                          <span className="font-medium text-white/80">Bonded Uplink:</span>
+                          <span className={device.bondingWifi ? 'text-white/85' : 'text-white/30'}>WiFi {device.bondingWifi ? formatMbps(device.wifiBps) : '--'}</span>
+                          <span className="text-white/30">+</span>
+                          <span className={device.bondingCell ? 'text-white/85' : 'text-white/30'}>SIM {device.bondingCell ? formatMbps(device.cellBps) : '--'}</span>
+                          <span className="text-white/30">=</span>
+                          <span className="font-semibold text-emerald-400">{formatMbps(device.wifiBps + device.cellBps)}</span>
+                        </div>
+                      ) : (
+                        <div
+                          className="flex w-full min-w-0 items-center overflow-hidden whitespace-nowrap"
+                          style={{ fontSize: 'clamp(9px, 3cqw, 11px)', gap: '0.32em', lineHeight: 1.25 }}
+                        >
+                          <span className="font-medium text-white/80">Uplink:</span>
+                          <span className="font-semibold text-white/85">{device.bitrate > 0 ? formatMbps(device.bitrate) : '-'}</span>
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-white/50">
+                      <span className="whitespace-nowrap">Runtime: <span className="font-medium text-white/75">{device.isLive ? formatRuntime(device.uptime) : '-'}</span></span>
+                      <span className="whitespace-nowrap">RTT: <span className="font-medium text-white/75">{device.rttMs > 0 ? `${device.rttMs.toFixed(0)}ms` : '-'}</span></span>
+                      <span className="whitespace-nowrap">Drops: <span className={device.packetsDropped > 0 ? 'font-medium text-amber-400' : 'font-medium text-white/75'}>{device.isLive ? device.packetsDropped : '-'}</span></span>
+                      {device.isLive && device.batteryTemp > 0 && (
+                        <span
+                          className={`inline-flex items-center gap-1 whitespace-nowrap ${thermalColor(device.thermalStatus)}`}
+                          title={`Battery ${device.batteryTemp.toFixed(1)}°C · thermal ${device.thermalStatus}`}
+                        >
+                          <BatteryIcon />
+                          <span>{device.batteryTemp.toFixed(1)}°C · {device.thermalStatus}</span>
+                        </span>
+                      )}
+                    </div>
                     {device.talkbackActive && <span className="text-[10px] text-amber-400">⚡ Talkback</span>}
                     {lastSeen && <div className="text-[10px] text-white/30">{lastSeen.toLocaleTimeString()}</div>}
                   </div>
@@ -701,11 +996,47 @@ export default function BroadcastPage() {
         )}
       </section>
 
-      {selectedId && (
-        <section>
-          <h2 className="text-lg font-semibold text-white/90 mb-3">Remote Config — <span className="text-amber-400">{devices.find(d=>d.id===selectedId)?.broadcasterName||selectedId}</span></h2>
-          {!config ? <p className="text-white/50">Loading...</p> : (
-            <div className="bg-white/5 rounded-lg p-4 border border-white/10 space-y-4 max-w-xl">
+      {selectedId && configOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/80 p-4 backdrop-blur-sm sm:p-6"
+          onClick={closeConfig}
+        >
+          <div
+            className="frosted-glass w-full max-w-4xl overflow-hidden border border-white/20 text-white"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between gap-3 border-b border-white/10 px-5 py-4">
+              <h2 className="text-lg font-semibold">Remote Config — <span className="text-amber-400">{devices.find(d=>d.id===selectedId)?.broadcasterName||selectedId}</span></h2>
+              <button
+                type="button"
+                aria-label="Close remote config"
+                className="rounded-lg px-2 text-2xl leading-none text-white/50 transition-colors hover:bg-white/10 hover:text-white"
+                onClick={closeConfig}
+              >
+                ×
+              </button>
+            </div>
+            <div className="flex flex-wrap gap-1 border-b border-white/10 bg-black/20 px-3 py-2">
+              {configTabs.map((tab: any) => (
+                <button
+                  key={tab.key}
+                  type="button"
+                  onClick={() => setConfigTab(tab.key)}
+                  className={`shrink-0 rounded-md px-3 py-1.5 text-xs font-medium transition-all ${
+                    configTab === tab.key
+                      ? 'bg-amber-500 text-black shadow'
+                      : 'text-white/60 hover:bg-white/5 hover:text-white'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+            <div className="max-h-[calc(100vh-12rem)] overflow-y-auto p-5">
+              {!config ? <p className="text-white/50">Loading...</p> : (
+                <div className="space-y-4">
+                  {configTab === 'preview' && (
+                    <div className="space-y-4">
               <div className="flex items-center gap-2 text-sm"><span className="text-white/40">ID:</span><code className="text-white/60 text-xs">{config.broadcasterId||selectedId}</code></div>
               <div className="border-t border-white/10 pt-4"/>
               <h3 className="text-sm font-semibold text-white/80">Preview HLS / WHEP</h3>
@@ -727,30 +1058,33 @@ export default function BroadcastPage() {
                   {previewSaving ? 'Saving...' : 'Save'}
                 </button>
               </div>
-              <div className="border-t border-white/10 pt-4"/>
-              <h3 className="text-sm font-semibold text-white/80">Device Settings</h3>
-              <p className="text-xs text-white/40">
-                Changes apply live. “Admin only” locks a section: the device still receives it but cannot change it.
-              </p>
-              <p className="text-xs text-white/40">
-                “Admin only” locks a section: the device still receives it but cannot change it.
-              </p>
-              {tvSections.map((sec: any) => (
-                <div key={sec.key} className="bg-white/5 border border-white/10 rounded p-3 space-y-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-sm font-medium text-white/80">{sec.label}</span>
-                    <label className="flex items-center gap-2 text-xs text-amber-400 cursor-pointer">
-                      <input type="checkbox" checked={!!config?.locks?.[sec.key]}
-                        onChange={e => saveLock(sec.key, e.target.checked)} /> Admin only
-                    </label>
-                  </div>
-                  {sec.fields.length > 0 && (
-                    <div className="grid grid-cols-2 gap-3">{sec.fields.map(renderTvField)}</div>
+                    </div>
                   )}
-                </div>
-              ))}
-
-              <div className="border-t border-white/10 pt-4"/>
+                  {!['preview', 'destinations', 'radio'].includes(configTab) && (() => {
+                    const sec = tvSections.find((x: any) => x.key === configTab);
+                    if (!sec) return null;
+                    return (
+                      <div className="space-y-3">
+                        <p className="text-xs text-white/40">
+                          Changes apply live. “Admin only” locks this section: the device still receives it but cannot change it.
+                        </p>
+                        <div className="space-y-3 rounded-lg border border-white/10 bg-white/5 p-4">
+                          <div className="flex items-center justify-between">
+                            <span className="text-sm font-semibold text-white/80">{sec.label}</span>
+                            <label className="flex cursor-pointer items-center gap-2 text-xs text-amber-400">
+                              <input type="checkbox" checked={!!config?.locks?.[sec.key]}
+                                onChange={e => saveLock(sec.key, e.target.checked)} /> Admin only
+                            </label>
+                          </div>
+                          {sec.fields.length > 0 && (
+                            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">{sec.fields.map(renderTvField)}</div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+                  {configTab === 'destinations' && (
+                    <div className="space-y-3">
               <div className="flex items-center justify-between"><h3 className="text-sm font-semibold text-white/80">Destinations</h3><button className="text-xs bg-amber-500 text-black px-3 py-1 rounded font-bold" onClick={()=>{setDestForm({protocol:'srt',latencyMs:200});setEditDest(null);setShowDestForm(true)}}>+ Add</button></div>
               {(config.destinations||[]).length===0 ? <p className="text-sm text-white/40">No destinations</p> : (
                 <div className="space-y-2">
@@ -762,7 +1096,7 @@ export default function BroadcastPage() {
                           <span className={`text-xs px-1.5 py-0.5 rounded ${d.protocol==='srt'?'bg-blue-500/20 text-blue-400':d.protocol==='webrtc'?'bg-purple-500/20 text-purple-400':'bg-green-500/20 text-green-400'}`}>{d.protocol==='webrtc'?'WHIP':(d.protocol||'srt').toUpperCase()}</span>
                           {d.isDefault && <span className="text-[10px] bg-amber-500/20 text-amber-400 border border-amber-500/30 px-1.5 py-0.5 rounded font-bold">DEFAULT</span>}
                         </div>
-                        <div className="text-xs text-white/50">{d.protocol==='srt'?`${d.host}:${d.port}`:d.protocol==='webrtc'?d.webrtcUrl:d.rtmpUrl}{d.streamId?` / ${d.streamId}`:''}{d.protocol==='srt'?` / ${d.latencyMs ?? 200} ms`:''}</div>
+                        <div className="text-xs text-white/50">{d.protocol==='srt'?`${d.bonding?'srtla':'srt'}://${d.host}:${d.port}`:d.protocol==='webrtc'?d.webrtcUrl:d.rtmpUrl}{d.streamId?` / ${d.streamId}`:''}{d.protocol==='srt'?` / ${d.latencyMs ?? 200} ms`:''}{d.bonding?` · ${d.adaptiveWeights === false ? 'manual' : 'adaptive'} W${d.wifiWeight ?? 100}/C${d.cellWeight ?? 100}/E${d.ethernetWeight ?? 100} · R${d.redundancyCopies ?? 1}`:''}</div>
                       </div>
                       <div className="flex gap-1">
                         <button className="text-xs text-blue-400 hover:text-blue-300" onClick={()=>{setDestForm(d);setEditDest(d);setShowDestForm(true)}}>Edit</button>
@@ -772,8 +1106,10 @@ export default function BroadcastPage() {
                   ))}
                 </div>
               )}
-
-              <div className="border-t border-white/10 pt-4"/>
+                    </div>
+                  )}
+                  {configTab === 'radio' && (
+                    <div className="space-y-3">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-semibold text-white/80">Radio Line (SIP)</h3>
                 <div className="flex items-center gap-3">
@@ -811,12 +1147,16 @@ export default function BroadcastPage() {
                   </div>
                 </>
               )}
-
-              {saving && <span className="text-xs text-amber-400">Saving...</span>}
+                    </div>
+                  )}
+                  {saving && <span className="text-xs text-amber-400">Saving...</span>}
+                </div>
+              )}
             </div>
-          )}
-        </section>
+          </div>
+        </div>
       )}
+      {showDestForm && <DestForm form={destForm} setForm={setDestForm} onSave={saveDest} onCancel={() => { setShowDestForm(false); setEditDest(null); }} />}
     </div>
   );
 }

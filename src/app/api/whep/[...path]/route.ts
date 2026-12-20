@@ -30,12 +30,21 @@ async function proxy(request: NextRequest, path: string[]) {
       ? undefined
       : await request.text();
 
-  const upstream = await fetch(upstreamUrl(path, request.nextUrl.search), {
-    method: request.method,
-    headers,
-    body,
-    cache: 'no-store',
-  });
+  let upstream: Response;
+  try {
+    upstream = await fetch(upstreamUrl(path, request.nextUrl.search), {
+      method: request.method,
+      headers,
+      body,
+      cache: 'no-store',
+      signal: AbortSignal.timeout(8000),
+    });
+  } catch {
+    return new NextResponse('WHEP upstream unavailable', {
+      status: 502,
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  }
 
   const responseHeaders = new Headers();
   const responseContentType = upstream.headers.get('content-type');

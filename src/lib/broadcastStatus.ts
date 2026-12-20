@@ -21,6 +21,15 @@ type StatusRow = {
   bitrate?: number | null;
   rtt_ms?: number | null;
   packets_dropped?: number | null;
+  bonding_active?: boolean | null;
+  bonding_wifi?: boolean | null;
+  bonding_cell?: boolean | null;
+  wifi_bps?: number | null;
+  cell_bps?: number | null;
+  audio_left_db?: number | null;
+  audio_right_db?: number | null;
+  battery_temp?: number | null;
+  thermal_status?: string | null;
   talkback_active?: boolean | null;
   last_seen?: string | null;
 };
@@ -52,7 +61,7 @@ export function broadcastPathFromStreamUrl(raw?: string | null): string | null {
 
 export async function readBroadcastStatusRows(): Promise<StatusRow[]> {
   if (!REST_BASE || !SERVICE_KEY) return [];
-  const res = await fetch(`${REST_BASE}/broadcast_status?select=user_id,broadcaster_name,stream_url,hls_url,is_live,uptime,bitrate,rtt_ms,packets_dropped,talkback_active,last_seen&limit=1000`, {
+  const res = await fetch(`${REST_BASE}/broadcast_status?select=user_id,broadcaster_name,stream_url,hls_url,is_live,uptime,bitrate,rtt_ms,packets_dropped,bonding_active,bonding_wifi,bonding_cell,wifi_bps,cell_bps,audio_left_db,audio_right_db,battery_temp,thermal_status,talkback_active,last_seen&limit=1000`, {
     headers: headers(),
     cache: 'no-store',
   });

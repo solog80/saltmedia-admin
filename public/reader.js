@@ -661,6 +661,13 @@ class MediaMTXWebRTCReader {
   }
 
   #onTrack(evt) {
+    // Ask the browser for the smallest playout/jitter buffer it supports.
+    try {
+      if (evt.receiver !== undefined && evt.receiver !== null) {
+        evt.receiver.playoutDelayHint = 0;
+        evt.receiver.jitterBufferTarget = 0;
+      }
+    } catch {}
     if (this.#conf.onTrack !== undefined) {
       this.#conf.onTrack(evt);
     }
