@@ -505,6 +505,7 @@ export default function BroadcastPage() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [configOpen, setConfigOpen] = useState(false);
   const [configTab, setConfigTab] = useState('preview');
+  const [commandingId, setCommandingId] = useState<string | null>(null);
   const [showDestForm, setShowDestForm] = useState(false);
   const [destForm, setDestForm] = useState<any>({protocol:'srt'});
   const [editDest, setEditDest] = useState<any>(null);
@@ -911,6 +912,41 @@ export default function BroadcastPage() {
     );
   };
 
+  const sendRemoteCommandFor = async (
+    uid: string,
+    action: 'go_live' | 'stop',
+  ) => {
+    if (!uid || commandingId) return;
+    const command = {
+      id:
+        typeof crypto !== 'undefined' && 'randomUUID' in crypto
+          ? crypto.randomUUID()
+          : `${Date.now()}-${Math.random().toString(36).slice(2)}`,
+      action,
+      requestedAt: new Date().toISOString(),
+    };
+    setCommandingId(uid);
+    try {
+      const res = await fetch('/api/broadcast_settings', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uid, tv: { remoteCommand: command } }),
+      });
+      const text = await res.text();
+      if (!res.ok || !text.trim().startsWith('{')) {
+        alert(`Remote command failed (${res.status}). Are you signed in via /login?`);
+        return;
+      }
+      if (uid === meshUid) {
+        setConfig({ ...(config || {}), remoteCommand: command });
+      }
+    } catch (e) {
+      alert(`Remote command error: ${e}`);
+    } finally {
+      setCommandingId(null);
+    }
+  };
+
   const closeConfig = () => {
     setConfigOpen(false);
     setSelectedId(null);
@@ -986,8 +1022,63 @@ export default function BroadcastPage() {
                         </span>
                       )}
                     </div>
-                    {device.talkbackActive && <span className="text-[10px] text-amber-400">⚡ Talkback</span>}
-                    {lastSeen && <div className="text-[10px] text-white/30">{lastSeen.toLocaleTimeString()}</div>}
+                    <div className="flex items-end justify-between gap-2 pt-0.5">
+                      <div className="min-w-0">
+                        {device.talkbackActive && (
+                          <span className="inline-flex items-center gap-1 text-[10px] text-amber-400">
+                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-3 w-3" aria-hidden="true">
+                              <path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Z" />
+                              <path d="M19 11a7 7 0 0 1-14 0M12 18v3M8 21h8" />
+                            </svg>
+                            Talkback
+                          </span>
+                        )}
+                        {lastSeen && <div className="text-[10px] text-white/30">{lastSeen.toLocaleTimeString()}</div>}
+                      </div>
+                      <div
+                        className="flex shrink-0 items-center gap-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        <button
+                          type="button"
+                          title={device.isLive ? 'Remote Stop (Pause Live)' : 'Remote Go Live'}
+                          aria-label={device.isLive ? 'Remote Stop (Pause Live)' : 'Remote Go Live'}
+                          disabled={!device.uid || commandingId === device.uid}
+                          onClick={() =>
+                            device.uid &&
+                            sendRemoteCommandFor(device.uid, device.isLive ? 'stop' : 'go_live')
+                          }
+                          className={`inline-flex h-6 w-6 items-center justify-center rounded-md text-black transition-colors disabled:opacity-40 ${
+                            device.isLive
+                              ? 'bg-amber-500/90 hover:bg-amber-400'
+                              : 'bg-emerald-500/90 hover:bg-emerald-400'
+                          }`}
+                        >
+                          {device.isLive ? (
+                            <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
+                              <rect x="6" y="5" width="4" height="14" rx="0.8" />
+                              <rect x="14" y="5" width="4" height="14" rx="0.8" />
+                            </svg>
+                          ) : (
+                            <svg viewBox="0 0 24 24" fill="currentColor" className="h-3.5 w-3.5" aria-hidden="true">
+                              <path d="M8 5v14l11-7z" />
+                            </svg>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          title="Remote Stop"
+                          aria-label="Remote Stop"
+                          disabled={!device.uid || commandingId === device.uid}
+                          onClick={() => device.uid && sendRemoteCommandFor(device.uid, 'stop')}
+                          className="inline-flex h-6 w-6 items-center justify-center rounded-md bg-red-500/90 text-white transition-colors hover:bg-red-400 disabled:opacity-40"
+                        >
+                          <svg viewBox="0 0 24 24" fill="currentColor" className="h-3 w-3" aria-hidden="true">
+                            <rect x="6" y="6" width="12" height="12" rx="1.5" />
+                          </svg>
+                        </button>
+                      </div>
+                    </div>
                   </div>
                 </div>
               );
