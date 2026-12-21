@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import {
   signInWithEmailAndPassword,
+  signInWithCustomToken,
   setPersistence,
   browserLocalPersistence,
   browserSessionPersistence,
@@ -11,12 +12,44 @@ import {
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 
+function errorMessage(err: unknown, fallback: string): string {
+  return err instanceof Error && err.message ? err.message : fallback;
+}
+
 export default function LoginPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+
+  // Email one-time-code mode
+  const [mode, setMode] = useState<'password' | 'otp'>('password');
+  const [otpCode, setOtpCode] = useState('');
+  const [otpSent, setOtpSent] = useState(false);
+  const [otpSending, setOtpSending] = useState(false);
+  const [otpVerifying, setOtpVerifying] = useState(false);
+  const [otpInfo, setOtpInfo] = useState<string | null>(null);
+
+  const completeLogin = async (idToken: string) => {
+    const res = await fetch('/api/login', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+    });
+    const data = await res.json();
+    if (!res.ok) {
+      throw new Error(data.message || 'Unauthorized');
+    }
+    window.location.href =
+      data.role === 'reporter'
+        ? '/pitches'
+        : data.role === 'editor'
+          ? '/news'
+          : data.role === 'accounts'
+            ? '/payouts'
+            : '/home';
+  };
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
@@ -29,28 +62,10 @@ export default function LoginPage() {
       );
 
       const userCredential = await signInWithEmailAndPassword(auth, email, password);
-      console.log('Firebase sign-in OK, email:', userCredential.user.email);
       const idToken = await userCredential.user.getIdToken();
-      console.log('ID token obtained');
-
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-
-      const data = await res.json();
-      console.log('API /api/login responded:', res.status, data);
-
-      if (!res.ok) {
-        throw new Error(data.message || 'Unauthorized');
-      }
-
-      console.log('Login successful, redirecting based on role:', data.role);
-      window.location.href =
-        data.role === 'reporter' ? '/pitches' : data.role === 'editor' ? '/news' : data.role === 'accounts' ? '/payouts' : '/home';
-    } catch (err: any) {
-      setError(err.message || 'Login failed');
+      await completeLogin(idToken);
+    } catch (err) {
+      setError(errorMessage(err, 'Login failed'));
     } finally {
       setLoading(false);
     }
@@ -62,31 +77,83 @@ export default function LoginPage() {
     try {
       const provider = new GoogleAuthProvider();
       const result = await signInWithPopup(auth, provider);
-      console.log('Google sign-in OK, email:', result.user.email);
       const idToken = await result.user.getIdToken();
-
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-      });
-
-      const data = await res.json();
-      console.log('API /api/login responded:', res.status, data);
-
-      if (!res.ok) {
-        throw new Error(data.message || 'Unauthorized');
-      }
-
-      console.log('Google login successful, redirecting based on role:', data.role);
-      window.location.href =
-        data.role === 'reporter' ? '/pitches' : data.role === 'editor' ? '/news' : data.role === 'accounts' ? '/payouts' : '/home';
-    } catch (err: any) {
-      setError(err.message || 'Google sign-in failed');
+      await completeLogin(idToken);
+    } catch (err) {
+      setError(errorMessage(err, 'Google sign-in failed'));
     } finally {
       setLoading(false);
     }
   };
+
+  const handleRequestOtp = async () => {
+    setError(null);
+    setOtpInfo(null);
+    if (!email.trim()) {
+      setError('Enter your email address first.');
+      return;
+    }
+    setOtpSending(true);
+    try {
+      const res = await fetch('/api/auth/otp/request', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        throw new Error(data.message || 'Could not send a sign-in code');
+      }
+      setOtpSent(true);
+      setOtpCode('');
+      setOtpInfo(
+        data.message || 'If an account exists for that email, a sign-in code has been sent.'
+      );
+    } catch (err) {
+      setError(errorMessage(err, 'Could not send a sign-in code'));
+    } finally {
+      setOtpSending(false);
+    }
+  };
+
+  const handleVerifyOtp = async (e: React.FormEvent<HTMLFormElement>) => {
+    e.preventDefault();
+    setError(null);
+    setOtpVerifying(true);
+    try {
+      const res = await fetch('/api/auth/otp/verify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: email.trim(), code: otpCode.trim() }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.customToken) {
+        throw new Error(data.message || 'Invalid or expired code');
+      }
+
+      await setPersistence(
+        auth,
+        rememberMe ? browserLocalPersistence : browserSessionPersistence
+      );
+      const cred = await signInWithCustomToken(auth, data.customToken);
+      const idToken = await cred.user.getIdToken();
+      await completeLogin(idToken);
+    } catch (err) {
+      setError(errorMessage(err, 'Invalid or expired code'));
+    } finally {
+      setOtpVerifying(false);
+    }
+  };
+
+  const switchMode = (next: 'password' | 'otp') => {
+    setMode(next);
+    setError(null);
+    setOtpInfo(null);
+    setOtpSent(false);
+    setOtpCode('');
+  };
+
+  const busy = loading || otpSending || otpVerifying;
 
   return (
     <div
@@ -119,7 +186,10 @@ export default function LoginPage() {
           </h1>
 
           {/* Form */}
-          <form onSubmit={handleLogin} className="w-full space-y-4">
+          <form
+            onSubmit={mode === 'password' ? handleLogin : handleVerifyOtp}
+            className="w-full space-y-4"
+          >
             {/* Email Field */}
             <div>
               <input
@@ -132,17 +202,42 @@ export default function LoginPage() {
               />
             </div>
 
-            {/* Password Field */}
-            <div>
-              <input
-                type="password"
-                placeholder="Enter your password"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                className="w-full rounded-lg border border-white/20 bg-white/10 px-4 py-2.5 text-white placeholder-gray-300 outline-none transition focus:border-white/40 focus:bg-white/20"
-              />
-            </div>
+            {/* Password mode */}
+            {mode === 'password' && (
+              <div>
+                <input
+                  type="password"
+                  placeholder="Enter your password"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  className="w-full rounded-lg border border-white/20 bg-white/10 px-4 py-2.5 text-white placeholder-gray-300 outline-none transition focus:border-white/40 focus:bg-white/20"
+                />
+              </div>
+            )}
+
+            {/* OTP code field */}
+            {mode === 'otp' && otpSent && (
+              <div>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  maxLength={6}
+                  placeholder="Enter the 6-digit code"
+                  value={otpCode}
+                  onChange={(e) => setOtpCode(e.target.value.replace(/[^0-9]/g, ''))}
+                  required
+                  className="w-full rounded-lg border border-white/20 bg-white/10 px-4 py-2.5 text-center text-lg tracking-[0.4em] text-white placeholder-gray-300 outline-none transition focus:border-white/40 focus:bg-white/20"
+                />
+              </div>
+            )}
+
+            {mode === 'otp' && otpInfo && (
+              <div className="rounded-lg border border-blue-400/40 bg-blue-400/10 p-3 text-sm text-blue-100">
+                {otpInfo}
+              </div>
+            )}
 
             {/* Remember Me & Forgot Password */}
             <div className="flex items-center justify-between">
@@ -155,12 +250,23 @@ export default function LoginPage() {
                 />
                 <span className="text-sm">Remember me</span>
               </label>
-              <button
-                type="button"
-                className="text-sm text-white/80 hover:text-white transition"
-              >
-                Forgot password?
-              </button>
+              {mode === 'password' ? (
+                <button
+                  type="button"
+                  onClick={() => switchMode('otp')}
+                  className="text-sm text-white/80 hover:text-white transition"
+                >
+                  Forgot password?
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchMode('password')}
+                  className="text-sm text-white/80 hover:text-white transition"
+                >
+                  Use password instead
+                </button>
+              )}
             </div>
 
             {/* Error Message */}
@@ -170,42 +276,71 @@ export default function LoginPage() {
               </div>
             )}
 
-            {/* Login Button */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full rounded-lg border border-blue-400 bg-blue-600 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-            >
-              {loading ? (
-                <>
-                  <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24">
-                    <circle
-                      className="opacity-25"
-                      cx="12"
-                      cy="12"
-                      r="10"
-                      stroke="currentColor"
-                      strokeWidth="4"
-                      fill="none"
-                    />
-                    <path
-                      className="opacity-75"
-                      fill="currentColor"
-                      d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
-                    />
-                  </svg>
-                  Logging in...
-                </>
-              ) : (
-                'Login'
-              )}
-            </button>
+            {/* Primary action */}
+            {mode === 'password' ? (
+              <button
+                type="submit"
+                disabled={busy}
+                className="w-full rounded-lg border border-blue-400 bg-blue-600 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              >
+                {loading ? (
+                  <>
+                    <svg className="mr-2 h-4 w-4 animate-spin" viewBox="0 0 24 24">
+                      <circle
+                        className="opacity-25"
+                        cx="12"
+                        cy="12"
+                        r="10"
+                        stroke="currentColor"
+                        strokeWidth="4"
+                        fill="none"
+                      />
+                      <path
+                        className="opacity-75"
+                        fill="currentColor"
+                        d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"
+                      />
+                    </svg>
+                    Logging in...
+                  </>
+                ) : (
+                  'Login'
+                )}
+              </button>
+            ) : !otpSent ? (
+              <button
+                type="button"
+                onClick={handleRequestOtp}
+                disabled={busy}
+                className="w-full rounded-lg border border-blue-400 bg-blue-600 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              >
+                {otpSending ? 'Sending code...' : 'Email me a sign-in code'}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="submit"
+                  disabled={busy || otpCode.length !== 6}
+                  className="w-full rounded-lg border border-blue-400 bg-blue-600 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                >
+                  {otpVerifying ? 'Verifying...' : 'Verify & sign in'}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleRequestOtp}
+                  disabled={busy}
+                  className="w-full text-sm text-white/80 hover:text-white transition disabled:opacity-50"
+                >
+                  {otpSending ? 'Resending...' : 'Resend code'}
+                </button>
+              </>
+            )}
 
             {/* Google Sign In Button */}
             <button
               type="button"
               onClick={handleGoogleSignIn}
-              disabled={loading}
+              disabled={busy}
               className="w-full rounded-lg border border-blue-400/30 bg-blue-500 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
             >
               <img
@@ -217,9 +352,20 @@ export default function LoginPage() {
             </button>
           </form>
 
+          {/* Mode toggle for password users */}
+          {mode === 'password' && (
+            <button
+              type="button"
+              onClick={() => switchMode('otp')}
+              className="mt-4 text-sm text-white/80 hover:text-white transition"
+            >
+              Or sign in with an email code
+            </button>
+          )}
+
           {/* Register Link */}
           <div className="mt-6 flex items-center justify-center space-x-1 text-sm text-white">
-            <span>Don't have an account?</span>
+            <span>Don&apos;t have an account?</span>
             <button className="text-white hover:underline transition">
               Register
             </button>
