@@ -190,6 +190,34 @@ export default function LoginPage() {
             onSubmit={mode === 'password' ? handleLogin : handleVerifyOtp}
             className="w-full space-y-4"
           >
+            {/* Sign-in method tabs */}
+            <div className="flex rounded-lg border border-white/20 bg-white/5 p-1">
+              <button
+                type="button"
+                onClick={() => switchMode('password')}
+                disabled={busy}
+                className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
+                  mode === 'password'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-white/70 hover:text-white'
+                }`}
+              >
+                Password
+              </button>
+              <button
+                type="button"
+                onClick={() => switchMode('otp')}
+                disabled={busy}
+                className={`flex-1 rounded-md px-3 py-2 text-sm font-medium transition ${
+                  mode === 'otp'
+                    ? 'bg-blue-600 text-white'
+                    : 'text-white/70 hover:text-white'
+                }`}
+              >
+                Email code
+              </button>
+            </div>
+
             {/* Email Field */}
             <div>
               <input
@@ -250,21 +278,13 @@ export default function LoginPage() {
                 />
                 <span className="text-sm">Remember me</span>
               </label>
-              {mode === 'password' ? (
+              {mode === 'password' && (
                 <button
                   type="button"
                   onClick={() => switchMode('otp')}
                   className="text-sm text-white/80 hover:text-white transition"
                 >
                   Forgot password?
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => switchMode('password')}
-                  className="text-sm text-white/80 hover:text-white transition"
-                >
-                  Use password instead
                 </button>
               )}
             </div>
@@ -336,32 +356,23 @@ export default function LoginPage() {
               </>
             )}
 
-            {/* Google Sign In Button */}
-            <button
-              type="button"
-              onClick={handleGoogleSignIn}
-              disabled={busy}
-              className="w-full rounded-lg border border-blue-400/30 bg-blue-500 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
-            >
-              <img
-                src="/google.svg"
-                alt="Google"
-                className="mr-2 h-5 w-5 invert"
-              />
-              Sign in with Google
-            </button>
+            {/* Google Sign In Button (only for password mode) */}
+            {mode === 'password' && (
+              <button
+                type="button"
+                onClick={handleGoogleSignIn}
+                disabled={busy}
+                className="w-full rounded-lg border border-blue-400/30 bg-blue-500 px-4 py-2.5 font-medium text-white transition enabled:hover:bg-blue-600 disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+              >
+                <img
+                  src="/google.svg"
+                  alt="Google"
+                  className="mr-2 h-5 w-5 invert"
+                />
+                Sign in with Google
+              </button>
+            )}
           </form>
-
-          {/* Mode toggle for password users */}
-          {mode === 'password' && (
-            <button
-              type="button"
-              onClick={() => switchMode('otp')}
-              className="mt-4 text-sm text-white/80 hover:text-white transition"
-            >
-              Or sign in with an email code
-            </button>
-          )}
 
           {/* Register Link */}
           <div className="mt-6 flex items-center justify-center space-x-1 text-sm text-white">
