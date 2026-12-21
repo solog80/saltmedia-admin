@@ -13,6 +13,7 @@ type Slot = {
   srtPort: number;
   srtlaUrl?: string | null;
   goIrlActive?: boolean;
+  srtRelayActive?: boolean;
   bridgeActive?: boolean;
 };
 
@@ -72,7 +73,7 @@ export default function BondingPage() {
       <div>
         <h1 className="text-2xl font-bold text-white">Bonding</h1>
         <p className="text-sm text-white/50">
-          Five SRTLA bonding slots for IRL Pro, Moblin, or BELABOX. Each slot publishes into the selected MediaMTX presenter path.
+          Ten SRTLA bonding slots for IRL Pro, Moblin, or BELABOX. Each slot publishes into the selected MediaMTX presenter path.
         </p>
       </div>
 
@@ -99,7 +100,7 @@ export default function BondingPage() {
                       </p>
                       <p className="text-[11px] text-white/45">
                         SRTLA UDP {slot.srtlaPort} · SRT {slot.srtPort}
-                        {slot.state === 'allocated' && ` · go-irl ${slot.goIrlActive ? 'up' : 'down'} · bridge ${slot.bridgeActive ? 'up' : 'down'}`}
+                        {slot.state === 'allocated' && ` · go-irl ${slot.goIrlActive ? 'up' : 'down'} · relay ${slot.srtRelayActive ? 'up' : 'down'} · bridge ${slot.bridgeActive ? 'up' : 'down'}`}
                       </p>
                     </div>
                   </div>
@@ -157,7 +158,7 @@ export default function BondingPage() {
             disabled={busy || slots.every((slot) => slot.state === 'allocated')}
             className="w-full rounded bg-amber-500 px-4 py-2 text-sm font-bold text-black disabled:opacity-40"
           >
-            {slots.every((slot) => slot.state === 'allocated') ? 'All 5 slots in use' : busy ? 'Allocating…' : 'Allocate slot'}
+            {slots.every((slot) => slot.state === 'allocated') ? 'All slots in use' : busy ? 'Allocating…' : 'Allocate slot'}
           </button>
           <div className="border-t border-white/10 pt-3 text-xs text-white/45">
             <p className="font-semibold text-white/70">SRTLA client URL</p>
