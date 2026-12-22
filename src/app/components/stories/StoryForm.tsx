@@ -264,7 +264,7 @@ export default function StoryForm({
     ["tv", "live_tv", "radio", "live_radio", "social"].includes(p),
   )
   const needsScript = platforms.some((p) => ["tv", "radio", "social"].includes(p))
-  const showScriptField = !hasWebsitePlatform || hasBroadcastPlatform
+  const showScriptField = needsScript
   const missingScript = needsScript && !hasTextContent(script)
   const missingArticle = hasWebsitePlatform && !hasTextContent(webArticle)
   const missingLiveProgram = hasLivePlatform && !program.trim()
@@ -761,7 +761,7 @@ export default function StoryForm({
 
         {showScriptField && (
           <div className="space-y-2">
-            <Label>{needsScript ? "Script" : hasLivePlatform ? "Brief / notes (optional for live)" : "Script"}</Label>
+            <Label>Script</Label>
             {editable ? (
               <RichTextEditor value={script} onChange={setScript} />
             ) : (
