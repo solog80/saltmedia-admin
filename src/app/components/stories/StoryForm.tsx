@@ -138,7 +138,7 @@ export default function StoryForm({
 }: {
   storyId?: string
   pitchId?: string
-  initial?: { title?: string; summary?: string; platforms?: Platform[] }
+  initial?: { title?: string; summary?: string; script?: string; platforms?: Platform[] }
 }) {
   const router = useRouter()
   const qc = useQueryClient()
@@ -154,7 +154,7 @@ export default function StoryForm({
   const existing = storyQuery.data
   const [title, setTitle] = useState(initial?.title ?? "")
   const [summary, setSummary] = useState(initial?.summary ?? "")
-  const [script, setScript] = useState("")
+  const [script, setScript] = useState(initial?.script ?? "")
   const [webArticle, setWebArticle] = useState("")
   const [storyDate, setStoryDate] = useState(todayLocal())
   const [program, setProgram] = useState("")
@@ -203,7 +203,7 @@ export default function StoryForm({
       if (!d || (!d.title && !d.script && !d.webArticle)) return
       setTitle(d.title || initial?.title || "")
       setSummary(d.summary || initial?.summary || "")
-      setScript(d.script || "")
+      setScript(d.script || initial?.script || "")
       setWebArticle(d.webArticle || "")
       setStoryDate(d.storyDate || todayLocal())
       setProgram(d.program || "")
@@ -263,8 +263,9 @@ export default function StoryForm({
   const hasBroadcastPlatform = platforms.some((p) =>
     ["tv", "live_tv", "radio", "live_radio", "social"].includes(p),
   )
+  const needsScript = platforms.some((p) => ["tv", "radio", "social"].includes(p))
   const showScriptField = !hasWebsitePlatform || hasBroadcastPlatform
-  const missingScript = hasBroadcastPlatform && !hasTextContent(script)
+  const missingScript = needsScript && !hasTextContent(script)
   const missingArticle = hasWebsitePlatform && !hasTextContent(webArticle)
   const missingLiveProgram = hasLivePlatform && !program.trim()
   const submitBlocked = missingScript || missingArticle || missingLiveProgram
@@ -439,9 +440,7 @@ export default function StoryForm({
     }
     if (submit) {
       const targetPlatforms = submitPlatforms ?? platforms
-      const targetNeedsScript = targetPlatforms.some((p) =>
-        ["tv", "live_tv", "radio", "live_radio", "social"].includes(p),
-      )
+      const targetNeedsScript = targetPlatforms.some((p) => ["tv", "radio", "social"].includes(p))
       const targetNeedsArticle = targetPlatforms.includes("website")
       const targetNeedsLiveProgram = targetPlatforms.some((p) => p === "live_tv" || p === "live_radio")
       const targetMissingScript = targetNeedsScript && !hasTextContent(script)
@@ -454,7 +453,7 @@ export default function StoryForm({
             : targetMissingScript && targetMissingArticle
               ? "Add the Script and Articles (Website) content before submitting"
               : targetMissingScript
-                ? "Add the Script before submitting (required for TV, Radio, Live and Socials)"
+                ? "Add the Script before submitting (required for TV, Radio and Socials)"
                 : "Add the Articles (Website) content before submitting",
         )
         return
@@ -762,7 +761,7 @@ export default function StoryForm({
 
         {showScriptField && (
           <div className="space-y-2">
-            <Label>Script</Label>
+            <Label>{needsScript ? "Script" : hasLivePlatform ? "Brief / notes (optional for live)" : "Script"}</Label>
             {editable ? (
               <RichTextEditor value={script} onChange={setScript} />
             ) : (

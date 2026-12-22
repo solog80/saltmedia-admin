@@ -23,6 +23,9 @@ function NewStoryContent() {
   }
 
   const pitch = pitchQuery.data
+  const pitchPlatforms = pitch?.platforms || []
+  const pitchLiveOnly =
+    pitchPlatforms.length > 0 && pitchPlatforms.every((p) => p === "live_tv" || p === "live_radio")
 
   return (
     <div className="space-y-6 p-4 sm:p-6">
@@ -33,7 +36,9 @@ function NewStoryContent() {
         </h1>
         <p className="mt-1 text-xs text-white/60 sm:text-sm">
           {pitch
-            ? "This story is linked to your assignment. Add the script and media, then submit."
+            ? pitchLiveOnly
+              ? "This live assignment uses the pitch brief. Confirm the show/program, then submit."
+              : "This story is linked to your assignment. Add the script and media, then submit."
             : "Write your script and attach the mp4 video or mp3 audio, then submit it for editorial review."}
         </p>
       </div>
