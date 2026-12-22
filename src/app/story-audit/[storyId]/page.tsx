@@ -287,6 +287,9 @@ export default function StoryAuditDetailPage({ params }: { params: Promise<{ sto
   const canDownloadMedia =
     story.can_download_media ?? (story.story_filings || []).some((f) => f.status === "verified")
   const hasWebsiteFiling = (story.story_filings || []).some((f) => f.platform === "website")
+  const hasLiveFiling = (story.story_filings || []).some(
+    (f) => f.platform === "live_tv" || f.platform === "live_radio",
+  )
   const websiteArticle =
     story.web_article_html || (hasWebsiteFiling ? story.script_html || "" : "")
   const reporterName = story.reporters?.full_name || story.reporter_id
@@ -341,7 +344,18 @@ export default function StoryAuditDetailPage({ params }: { params: Promise<{ sto
         </div>
       )}
 
-      {(story.script_html || !hasWebsiteFiling) && (
+      {(story.brief || hasLiveFiling) && (
+        <div className="frosted-glass space-y-3 p-6">
+          <h2 className="text-sm font-semibold text-white">Brief / Notes</h2>
+          {story.brief ? (
+            <p className="whitespace-pre-wrap text-sm text-white/80">{story.brief}</p>
+          ) : (
+            <p className="text-sm text-white/40">No brief / notes recorded.</p>
+          )}
+        </div>
+      )}
+
+      {(story.script_html || (!hasWebsiteFiling && !hasLiveFiling)) && (
         <div className="frosted-glass space-y-5 p-6">
           <h2 className="text-sm font-semibold text-white">Script</h2>
           <RichTextEditor value={story.script_html || ""} onChange={() => {}} readOnly />

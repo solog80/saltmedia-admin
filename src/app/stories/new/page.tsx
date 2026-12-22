@@ -37,7 +37,7 @@ function NewStoryContent() {
         <p className="mt-1 text-xs text-white/60 sm:text-sm">
           {pitch
             ? pitchLiveOnly
-              ? "This live assignment does not need a script. Confirm the show/program, then submit."
+              ? "This live assignment uses the pitch brief. Confirm the show/program, then submit."
               : "This story is linked to your assignment. Add the script and media, then submit."
             : "Write your script and attach the mp4 video or mp3 audio, then submit it for editorial review."}
         </p>
@@ -71,6 +71,7 @@ function NewStoryContent() {
             ? {
                 title: pitch.title,
                 summary: pitch.summary || "",
+                brief: pitchLiveOnly ? pitch.brief || "" : "",
                 platforms: pitch.platforms || [],
               }
             : undefined

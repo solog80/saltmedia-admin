@@ -138,7 +138,7 @@ export default function StoryForm({
 }: {
   storyId?: string
   pitchId?: string
-  initial?: { title?: string; summary?: string; script?: string; platforms?: Platform[] }
+  initial?: { title?: string; summary?: string; brief?: string; script?: string; platforms?: Platform[] }
 }) {
   const router = useRouter()
   const qc = useQueryClient()
@@ -154,6 +154,7 @@ export default function StoryForm({
   const existing = storyQuery.data
   const [title, setTitle] = useState(initial?.title ?? "")
   const [summary, setSummary] = useState(initial?.summary ?? "")
+  const [brief, setBrief] = useState(initial?.brief ?? "")
   const [script, setScript] = useState(initial?.script ?? "")
   const [webArticle, setWebArticle] = useState("")
   const [storyDate, setStoryDate] = useState(todayLocal())
@@ -181,6 +182,7 @@ export default function StoryForm({
     if (!existing) return
     setTitle(existing.title || "")
     setSummary(existing.summary || "")
+    setBrief(existing.brief || "")
     setScript(existing.script_html || "")
     setWebArticle(
       existing.web_article_html ||
@@ -203,6 +205,7 @@ export default function StoryForm({
       if (!d || (!d.title && !d.script && !d.webArticle)) return
       setTitle(d.title || initial?.title || "")
       setSummary(d.summary || initial?.summary || "")
+      setBrief(d.brief || initial?.brief || "")
       setScript(d.script || initial?.script || "")
       setWebArticle(d.webArticle || "")
       setStoryDate(d.storyDate || todayLocal())
@@ -224,14 +227,14 @@ export default function StoryForm({
         if (!title.trim() && !script.trim() && !webArticle.trim()) return
         localStorage.setItem(
           draftKey,
-          JSON.stringify({ title, summary, script, webArticle, storyDate, program, platforms, mediaLink }),
+          JSON.stringify({ title, summary, brief, script, webArticle, storyDate, program, platforms, mediaLink }),
         )
       } catch {
         // storage can be unavailable/private mode
       }
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [storyId, draftKey, title, summary, script, webArticle, storyDate, program, platforms, mediaLink])
+  }, [storyId, draftKey, title, summary, brief, script, webArticle, storyDate, program, platforms, mediaLink])
 
   useEffect(() => {
     if (!saving) return
@@ -281,6 +284,7 @@ export default function StoryForm({
     return {
       title: title.trim(),
       summary: summary.trim(),
+      brief: brief.trim(),
       scriptHtml: script,
       webArticleHtml: webArticle,
       storyDate,
@@ -356,7 +360,8 @@ export default function StoryForm({
     setRestoredDraft(false)
     setTitle(initial?.title ?? "")
     setSummary(initial?.summary ?? "")
-    setScript("")
+    setBrief(initial?.brief ?? "")
+    setScript(initial?.script ?? "")
     setWebArticle("")
     setStoryDate(todayLocal())
     setProgram("")
@@ -758,6 +763,20 @@ export default function StoryForm({
             rows={2}
           />
         </div>
+
+        {hasLivePlatform && (
+          <div className="space-y-2">
+            <Label htmlFor="story-brief">Brief / Notes</Label>
+            <Textarea
+              id="story-brief"
+              value={brief}
+              onChange={(e) => setBrief(e.target.value)}
+              placeholder="Brief / notes from the pitch"
+              disabled={!editable}
+              rows={4}
+            />
+          </div>
+        )}
 
         {showScriptField && (
           <div className="space-y-2">

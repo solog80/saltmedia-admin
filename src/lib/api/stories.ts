@@ -91,6 +91,7 @@ export interface Story {
   reporter_id: string
   title: string
   summary?: string | null
+  brief?: string | null
   script_html?: string | null
   web_article_html?: string | null
   story_date: string
@@ -175,6 +176,7 @@ export interface ReporterInput {
 export interface StoryInput {
   title: string
   summary?: string
+  brief?: string
   scriptHtml?: string
   webArticleHtml?: string
   storyDate: string
