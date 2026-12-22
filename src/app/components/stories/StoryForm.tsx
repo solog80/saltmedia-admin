@@ -257,13 +257,17 @@ export default function StoryForm({
     : isAuthor
   const canDownloadMedia = existing?.can_download_media ?? role === "reporter"
   const hasWebsitePlatform = platforms.includes("website")
+  const hasLivePlatform = platforms.includes("live_tv") || platforms.includes("live_radio")
+  const needsRecordedMedia = platforms.some((p) => ["tv", "radio", "social"].includes(p))
+  const showMediaUploader = !hasLivePlatform || needsRecordedMedia
   const hasBroadcastPlatform = platforms.some((p) =>
     ["tv", "live_tv", "radio", "live_radio", "social"].includes(p),
   )
   const showScriptField = !hasWebsitePlatform || hasBroadcastPlatform
   const missingScript = hasBroadcastPlatform && !hasTextContent(script)
   const missingArticle = hasWebsitePlatform && !hasTextContent(webArticle)
-  const submitBlocked = missingScript || missingArticle
+  const missingLiveProgram = hasLivePlatform && !program.trim()
+  const submitBlocked = missingScript || missingArticle || missingLiveProgram
 
   const downloadJobs = existing?.story_download_jobs || []
   const activeDownloads = downloadJobs.some((j) => j.status === "queued" || j.status === "downloading")
@@ -439,15 +443,19 @@ export default function StoryForm({
         ["tv", "live_tv", "radio", "live_radio", "social"].includes(p),
       )
       const targetNeedsArticle = targetPlatforms.includes("website")
+      const targetNeedsLiveProgram = targetPlatforms.some((p) => p === "live_tv" || p === "live_radio")
       const targetMissingScript = targetNeedsScript && !hasTextContent(script)
       const targetMissingArticle = targetNeedsArticle && !hasTextContent(webArticle)
-      if (targetMissingScript || targetMissingArticle) {
+      const targetMissingLiveProgram = targetNeedsLiveProgram && !program.trim()
+      if (targetMissingScript || targetMissingArticle || targetMissingLiveProgram) {
         setError(
-          targetMissingScript && targetMissingArticle
-            ? "Add the Script and Articles (Website) content before submitting"
-            : targetMissingScript
-              ? "Add the Script before submitting (required for TV, Radio and Socials)"
-              : "Add the Articles (Website) content before submitting",
+          targetMissingLiveProgram
+            ? "Tell us which show the Live TV or Live Radio story was done for before submitting"
+            : targetMissingScript && targetMissingArticle
+              ? "Add the Script and Articles (Website) content before submitting"
+              : targetMissingScript
+                ? "Add the Script before submitting (required for TV, Radio, Live and Socials)"
+                : "Add the Articles (Website) content before submitting",
         )
         return
       }
@@ -712,12 +720,14 @@ export default function StoryForm({
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="story-program">Program (optional)</Label>
+            <Label htmlFor="story-program">
+              {hasLivePlatform ? "Live show / Program (required)" : "Program (optional)"}
+            </Label>
             <Input
               id="story-program"
               value={program}
               onChange={(e) => setProgram(e.target.value)}
-              placeholder="e.g. Morning Show"
+              placeholder={hasLivePlatform ? "Which show was it done for? e.g. Morning Show" : "e.g. Morning Show"}
               disabled={!editable}
             />
           </div>
@@ -780,9 +790,16 @@ export default function StoryForm({
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-sm font-semibold text-white">Media</h2>
-            <p className="text-xs text-white/50">
-              Upload the mp4 video or mp3 audio, or paste a public link and let the server fetch it.
-            </p>
+            {hasLivePlatform && !needsRecordedMedia ? (
+              <p className="text-xs text-white/50">
+                Live TV and Live Radio are broadcast live—no video or audio file is required. Record which show it was
+                done for under Live show / Program.
+              </p>
+            ) : (
+              <p className="text-xs text-white/50">
+                Upload the mp4 video or mp3 audio, or paste a public link and let the server fetch it.
+              </p>
+            )}
           </div>
         </div>
 
@@ -978,7 +995,7 @@ export default function StoryForm({
           </div>
         )}
 
-        {editable && (
+        {editable && showMediaUploader && (
           <div className="space-y-2 rounded-md border border-dashed border-white/25 bg-white/[0.03] p-3">
             <Label htmlFor="media-link">Paste a public media link</Label>
             <div className="flex flex-wrap gap-2">
@@ -1012,7 +1029,7 @@ export default function StoryForm({
           </div>
         )}
 
-        {editable && (
+        {editable && showMediaUploader && (
           <div className="space-y-3">
             <Input
               type="file"
@@ -1037,8 +1054,9 @@ export default function StoryForm({
               className="text-white/70 [color-scheme:dark] file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-white/10 file:px-2.5 file:py-1 file:text-xs file:text-white"
             />
             <p className="text-xs text-white/40">
-              Add one or more images, videos or audio files. They are uploaded while this tab stays open after you save.
-              Keep the tab open until uploads finish; server-side media links and WhatsApp media continue in the background.
+              Add one or more images, videos or audio files only when your platforms need recorded media (TV, Radio,
+              Socials). They are uploaded while this tab stays open after you save. Keep the tab open until uploads
+              finish; server-side media links and WhatsApp media continue in the background.
             </p>
             {files.length > 0 && (
               <div className="space-y-1">
@@ -1080,7 +1098,9 @@ export default function StoryForm({
         <div className="flex flex-wrap items-center gap-3">
           {submitBlocked && (
             <p className="w-full text-xs text-yellow-200/80">
-              Add {missingScript && "the Script "}
+              Add {missingLiveProgram && "the Live show / Program "}
+              {missingLiveProgram && (missingScript || missingArticle) && "and "}
+              {missingScript && "the Script "}
               {missingScript && missingArticle && "and "}
               {missingArticle && "the Articles (Website) "}
               before submitting for review. You can still save the draft.

@@ -567,7 +567,7 @@ export default function PitchesPage() {
                   <SelectTrigger className="border-white/20 bg-white/5 text-white">
                     <SelectValue placeholder="Choose a reporter" />
                   </SelectTrigger>
-                  <SelectContent className="frosted-glass border-white/20 text-white">
+                  <SelectContent className="border-border bg-popover text-popover-foreground">
                     <SelectItem value="none">Choose a reporter…</SelectItem>
                     {reporterOptions.map((r) => (
                       <SelectItem key={r.id} value={r.id}>
@@ -578,8 +578,8 @@ export default function PitchesPage() {
                   </SelectContent>
                 </Select>
                 <p className="text-xs text-white/40">
-                  Editor assignments are approved automatically. Reporters create their own
-                  pitches, which you approve later.
+                  Editor assignments are approved automatically. Leave blank to assign the pitch to yourself—another
+                  editor must approve it. Reporters create their own pitches, which you approve later.
                 </p>
               </div>
             )}
@@ -593,7 +593,7 @@ export default function PitchesPage() {
                   <SelectTrigger className="border-white/20 bg-white/5 text-white">
                     <SelectValue />
                   </SelectTrigger>
-                  <SelectContent className="frosted-glass border-white/20 text-white">
+                  <SelectContent className="border-border bg-popover text-popover-foreground">
                     <SelectItem value="low">Low</SelectItem>
                     <SelectItem value="normal">Normal</SelectItem>
                     <SelectItem value="high">High</SelectItem>
