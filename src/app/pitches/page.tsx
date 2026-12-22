@@ -1,6 +1,6 @@
 "use client"
 
-import { useState } from "react"
+import { useEffect, useRef, useState } from "react"
 import Link from "next/link"
 import { ArrowRight, Check, Copy, Loader2, Megaphone, MessageCircle, Pencil, Plus, X } from "lucide-react"
 
@@ -122,6 +122,8 @@ export default function PitchesPage() {
   const [rejectTarget, setRejectTarget] = useState<Pitch | null>(null)
   const [templateCopied, setTemplateCopied] = useState(false)
   const [reporterSearch, setReporterSearch] = useState("")
+  const [reporterPickerOpen, setReporterPickerOpen] = useState(false)
+  const reporterPickerRef = useRef<HTMLDivElement>(null)
   const [rejectReason, setRejectReason] = useState("")
   const [rejectError, setRejectError] = useState<string | null>(null)
 
@@ -129,6 +131,7 @@ export default function PitchesPage() {
     setEditing(null)
     setForm(EMPTY)
     setReporterSearch("")
+    setReporterPickerOpen(false)
     setFormError(null)
     setOpen(true)
   }
@@ -145,6 +148,7 @@ export default function PitchesPage() {
       priority: p.priority || "normal",
     })
     setReporterSearch("")
+    setReporterPickerOpen(false)
     setFormError(null)
     setOpen(true)
   }
@@ -229,18 +233,24 @@ export default function PitchesPage() {
     }
   }
 
+  useEffect(() => {
+    if (!reporterPickerOpen) return
+    function onPointerDown(event: PointerEvent) {
+      if (!reporterPickerRef.current?.contains(event.target as Node)) {
+        setReporterPickerOpen(false)
+      }
+    }
+    document.addEventListener("pointerdown", onPointerDown)
+    return () => document.removeEventListener("pointerdown", onPointerDown)
+  }, [reporterPickerOpen])
+
+  const selectedReporter = reporters.find((r) => r.id === form.reporterId)
   const reporterOptions = (() => {
     const q = reporterSearch.trim().toLowerCase()
-    const selected = reporters.find((r) => r.id === form.reporterId)
-    const filtered = q
-      ? reporters.filter((r) =>
-          `${r.full_name || ""} ${r.email || ""} ${r.employee_code || ""}`.toLowerCase().includes(q),
-        )
-      : reporters
-    if (selected && !filtered.some((r) => r.id === selected.id)) {
-      return [selected, ...filtered]
-    }
-    return filtered
+    if (!q) return reporters
+    return reporters.filter((r) =>
+      `${r.full_name || ""} ${r.email || ""} ${r.employee_code || ""}`.toLowerCase().includes(q),
+    )
   })()
 
   function openWhatsAppPitch() {
@@ -481,7 +491,7 @@ export default function PitchesPage() {
 
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent
-          className="border rounded-lg text-white"
+          className="border rounded-lg text-white sm:max-w-2xl"
           style={{
             backgroundColor: "rgba(255, 255, 255, 0.08)",
             borderColor: "rgba(255, 255, 255, 0.2)",
@@ -553,30 +563,73 @@ export default function PitchesPage() {
             </div>
             {canManage && (
               <div className="grid gap-2">
-                <Label>Assign to reporter</Label>
-                <Input
-                  value={reporterSearch}
-                  onChange={(e) => setReporterSearch(e.target.value)}
-                  placeholder="Search reporters by name or email…"
-                  className="border-white/20 bg-white/5 text-white placeholder:text-white/40"
-                />
-                <Select
-                  value={form.reporterId || "none"}
-                  onValueChange={(v) => setForm({ ...form, reporterId: v === "none" ? "" : (v || "") })}
-                >
-                  <SelectTrigger className="border-white/20 bg-white/5 text-white">
-                    <SelectValue placeholder="Choose a reporter" />
-                  </SelectTrigger>
-                  <SelectContent className="border-border bg-popover text-popover-foreground">
-                    <SelectItem value="none">Choose a reporter…</SelectItem>
-                    {reporterOptions.map((r) => (
-                      <SelectItem key={r.id} value={r.id}>
-                        {r.full_name || r.email || r.id}
-                        {r.email && r.full_name ? ` · ${r.email}` : ""}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <Label htmlFor="pitch-reporter-search">Assign to reporter</Label>
+                <div ref={reporterPickerRef} className="relative">
+                  <Input
+                    id="pitch-reporter-search"
+                    value={reporterSearch}
+                    onChange={(e) => {
+                      setReporterSearch(e.target.value)
+                      setReporterPickerOpen(true)
+                    }}
+                    onFocus={() => setReporterPickerOpen(true)}
+                    placeholder={
+                      selectedReporter
+                        ? `${selectedReporter.full_name || selectedReporter.email || "Selected reporter"} (click to change)`
+                        : "Search reporters by name or email…"
+                    }
+                    className="border-white/20 bg-white/5 text-white placeholder:text-white/40"
+                    autoComplete="off"
+                  />
+                  {reporterPickerOpen && (
+                    <div className="absolute z-50 mt-1 max-h-64 w-full overflow-y-auto rounded-md border border-border bg-popover p-1 text-popover-foreground shadow-lg">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setForm({ ...form, reporterId: "" })
+                          setReporterSearch("")
+                          setReporterPickerOpen(false)
+                        }}
+                        className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground ${
+                          !form.reporterId ? "bg-accent/60 text-accent-foreground" : ""
+                        }`}
+                      >
+                        <span className="min-w-0">
+                          <span className="block font-medium">Assign to me</span>
+                          <span className="block text-[11px] opacity-70">Leave unassigned</span>
+                        </span>
+                      </button>
+                      {reporterOptions.map((r) => (
+                        <button
+                          key={r.id}
+                          type="button"
+                          onClick={() => {
+                            setForm({ ...form, reporterId: r.id })
+                            setReporterSearch("")
+                            setReporterPickerOpen(false)
+                          }}
+                          className={`flex w-full items-start gap-2 rounded-md px-2 py-1.5 text-left text-xs hover:bg-accent hover:text-accent-foreground ${
+                            form.reporterId === r.id ? "bg-accent/60 text-accent-foreground" : ""
+                          }`}
+                        >
+                          <span className="min-w-0">
+                            <span className="block break-words font-medium">
+                              {r.full_name || r.email || r.id}
+                            </span>
+                            {r.email && r.full_name && (
+                              <span className="block break-all text-[11px] opacity-70">{r.email}</span>
+                            )}
+                          </span>
+                        </button>
+                      ))}
+                      {reporterOptions.length === 0 && (
+                        <p className="px-2 py-2 text-xs opacity-70">
+                          {reporterSearch.trim() ? "No reporters match your search." : "No active reporters found."}
+                        </p>
+                      )}
+                    </div>
+                  )}
+                </div>
                 <p className="text-xs text-white/40">
                   Editor assignments are approved automatically. Leave blank to assign the pitch to yourself—another
                   editor must approve it. Reporters create their own pitches, which you approve later.
