@@ -11,10 +11,7 @@ import {
   signInWithPopup,
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
-
-function errorMessage(err: unknown, fallback: string): string {
-  return err instanceof Error && err.message ? err.message : fallback;
-}
+import { authErrorMessage } from '@/lib/authErrorMessage';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -98,7 +95,7 @@ export default function LoginPage() {
       const idToken = await userCredential.user.getIdToken();
       await completeLogin(idToken);
     } catch (err) {
-      setError(errorMessage(err, 'Login failed'));
+      setError(authErrorMessage(err, 'Login failed'));
     } finally {
       setLoading(false);
     }
@@ -113,7 +110,7 @@ export default function LoginPage() {
       const idToken = await result.user.getIdToken();
       await completeLogin(idToken);
     } catch (err) {
-      setError(errorMessage(err, 'Google sign-in failed'));
+      setError(authErrorMessage(err, 'Google sign-in failed'));
     } finally {
       setLoading(false);
     }
@@ -143,7 +140,7 @@ export default function LoginPage() {
         data.message || 'If an account exists for that email, a sign-in code has been sent.'
       );
     } catch (err) {
-      setError(errorMessage(err, 'Could not send a sign-in code'));
+      setError(authErrorMessage(err, 'Could not send a sign-in code'));
     } finally {
       setOtpSending(false);
     }
@@ -172,7 +169,7 @@ export default function LoginPage() {
       const idToken = await cred.user.getIdToken();
       await completeLogin(idToken);
     } catch (err) {
-      setError(errorMessage(err, 'Invalid or expired code'));
+      setError(authErrorMessage(err, 'Invalid or expired code'));
     } finally {
       setOtpVerifying(false);
     }

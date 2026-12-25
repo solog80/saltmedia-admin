@@ -7,6 +7,7 @@ import { Loader2, MailCheck, ShieldAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
 import { auth } from "@/lib/firebase"
+import { authErrorMessage } from "@/lib/authErrorMessage"
 
 interface InviteInfo {
   fullName: string
@@ -77,7 +78,7 @@ function InviteContent() {
         try {
           await finishInviteSignIn(result.user)
         } catch (e) {
-          if (!cancelled) setError(e instanceof Error ? e.message : "Could not accept the invite")
+          if (!cancelled) setError(authErrorMessage(e, "Could not accept the invite"))
         } finally {
           if (!cancelled) setLoading(false)
         }
@@ -97,7 +98,7 @@ function InviteContent() {
       provider.setCustomParameters({ prompt: "select_account" })
       await signInWithRedirect(auth, provider)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Google sign-in failed")
+      setError(authErrorMessage(e, "Google sign-in failed"))
       setLoading(false)
     }
   }
