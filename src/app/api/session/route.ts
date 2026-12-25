@@ -4,7 +4,7 @@ import { meshConfigured, meshFetch, meshSession } from "@/lib/meshServer"
 export async function GET(request: NextRequest) {
   const session = await meshSession(request)
   if (!session) {
-    return NextResponse.json({ role: null, uid: null, isReporter: null, isPermanent: null })
+    return NextResponse.json({ role: null, uid: null, tags: null, isReporter: null, isPermanent: null })
   }
 
   let isReporter: boolean | null = null
@@ -31,6 +31,7 @@ export async function GET(request: NextRequest) {
   return NextResponse.json({
     role: session.role || null,
     uid: session.uid || null,
+    tags: Array.isArray(session.tags) ? session.tags : null,
     isReporter,
     isPermanent,
   })

@@ -20,6 +20,7 @@ export interface SessionUser {
   uid: string;
   email?: string;
   role?: string;
+  tags?: string[];
 }
 
 /**
@@ -35,6 +36,7 @@ export async function verifySession(token?: string): Promise<SessionUser | null>
       uid: decoded.uid,
       email: decoded.email ?? undefined,
       role: (decoded.role as string) ?? undefined,
+      tags: Array.isArray(decoded.tags) ? (decoded.tags as string[]) : undefined,
     };
   } catch {
     // Fallback for browsers still holding a 1-hour ID token cookie before re-sync.
@@ -44,6 +46,7 @@ export async function verifySession(token?: string): Promise<SessionUser | null>
         uid: decoded.uid,
         email: decoded.email ?? undefined,
         role: (decoded.role as string) ?? undefined,
+        tags: Array.isArray(decoded.tags) ? (decoded.tags as string[]) : undefined,
       };
     } catch {
       return null;

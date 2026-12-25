@@ -11,9 +11,10 @@ import Video01Icon from '@hugeicons/core-free-icons/dist/esm/Video01Icon';
 import { Calendar, Zap, DollarSign, Radio, BarChart3, FileText, Play, Image as ImageIcon, RadioTower, Bell, Newspaper, MessageSquare, PanelLeftClose, PanelLeftOpen, Tv, Mic, Link2, Mail, ClipboardCheck, Library, ChevronDown, ChevronRight, Megaphone, Scale, Wallet } from 'lucide-react';
 import LogoutButton from './LogoutButton';
 import { useAuth } from '@/context/AuthContext';
+import { adminHasPageTag } from '@/lib/pageTags';
 
 const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean; onClose?: () => void }) => {
-  const { role: authRole, isReporter: isActiveReporter, isPermanent } = useAuth();
+  const { role: authRole, tags, isReporter: isActiveReporter, isPermanent } = useAuth();
   const effectiveRole = authRole || role || null;
   const showEarnings = isActiveReporter !== false && isPermanent !== true;
   const isAdmin = effectiveRole === 'admin';
@@ -22,6 +23,12 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
   const isReporter = effectiveRole === 'reporter';
   const isAccounts = effectiveRole === 'accounts';
   const isStaffNav = isAdmin || isEditor || isModerator;
+  const canSee = (tag: string) => !isAdmin || adminHasPageTag(tags, tag);
+  const storyDeskTags = ['pitches', 'stories', 'story-audit', 'library', 'reporters', 'payouts', 'appeals'];
+  const canSeeStoryDesk =
+    isEditor ||
+    (isAdmin &&
+      (storyDeskTags.some((tag) => canSee(tag)) || (showEarnings && canSee('earnings'))));
   const pathname = usePathname();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -125,29 +132,31 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
           </>
         ) : isStaffNav ? (
           <>
-        {!isEditor && (
+        {!isEditor && canSee('dashboard') && (
           <SidebarLink href="/home" collapsed={collapsed} tooltip="Dashboard" onClick={handleNavClick}>
             <HugeiconsIcon icon={Home01Icon} size={20} />
             <span className={collapsed ? 'hidden' : ''}>Dashboard</span>
           </SidebarLink>
         )}
-        {!isEditor && !isModerator && (
+        {!isEditor && !isModerator && canSee('user-management') && (
           <SidebarLink href="/user-management" collapsed={collapsed} tooltip="User Management" onClick={handleNavClick}>
             <HugeiconsIcon icon={UserGroupIcon} size={20} />
             <span className={collapsed ? 'hidden' : ''}>User Management</span>
           </SidebarLink>
         )}
-        {!isEditor && !isModerator && (
+        {!isEditor && !isModerator && canSee('email-accounts') && (
           <SidebarLink href="/email-accounts" collapsed={collapsed} tooltip="Email Accounts" onClick={handleNavClick}>
             <Mail size={20} />
             <span className={collapsed ? 'hidden' : ''}>Email Accounts</span>
           </SidebarLink>
         )}
-        <SidebarLink href="/news" collapsed={collapsed} tooltip="News" onClick={handleNavClick}>
-          <Newspaper size={20} />
-          <span className={collapsed ? 'hidden' : ''}>News</span>
-        </SidebarLink>
-        {(isEditor || isAdmin) && (
+        {canSee('news') && (
+          <SidebarLink href="/news" collapsed={collapsed} tooltip="News" onClick={handleNavClick}>
+            <Newspaper size={20} />
+            <span className={collapsed ? 'hidden' : ''}>News</span>
+          </SidebarLink>
+        )}
+        {canSeeStoryDesk && (
           collapsed ? (
             <button
               type="button"
@@ -178,29 +187,33 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
               </button>
               {storyOpen && (
                 <div className="mt-1 space-y-1">
-                  <SidebarLink
-                    href="/pitches"
-                    collapsed={collapsed}
-                    sub
-                    tooltip="Pitch (Story Idea)"
-                    active={isStoryPath('/pitches')}
-                    onClick={handleNavClick}
-                  >
-                    <Megaphone size={14} />
-                    <span>Pitch (Story Idea)</span>
-                  </SidebarLink>
-                  <SidebarLink
-                    href="/stories"
-                    collapsed={collapsed}
-                    sub
-                    tooltip="Stories"
-                    active={isStoryPath('/stories')}
-                    onClick={handleNavClick}
-                  >
-                    <Newspaper size={14} />
-                    <span>Stories</span>
-                  </SidebarLink>
-                  {showEarnings && (
+                  {canSee('pitches') && (
+                    <SidebarLink
+                      href="/pitches"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Pitch (Story Idea)"
+                      active={isStoryPath('/pitches')}
+                      onClick={handleNavClick}
+                    >
+                      <Megaphone size={14} />
+                      <span>Pitch (Story Idea)</span>
+                    </SidebarLink>
+                  )}
+                  {canSee('stories') && (
+                    <SidebarLink
+                      href="/stories"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Stories"
+                      active={isStoryPath('/stories')}
+                      onClick={handleNavClick}
+                    >
+                      <Newspaper size={14} />
+                      <span>Stories</span>
+                    </SidebarLink>
+                  )}
+                  {showEarnings && canSee('earnings') && (
                     <SidebarLink
                       href="/earnings"
                       collapsed={collapsed}
@@ -213,75 +226,83 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
                       <span>My Earnings</span>
                     </SidebarLink>
                   )}
-                  <SidebarLink
-                    href="/story-audit"
-                    collapsed={collapsed}
-                    sub
-                    tooltip="Review Queue"
-                    active={isStoryPath('/story-audit')}
-                    onClick={handleNavClick}
-                  >
-                    <ClipboardCheck size={14} />
-                    <span>Review Queue</span>
-                  </SidebarLink>
-                  <SidebarLink
-                    href="/library"
-                    collapsed={collapsed}
-                    sub
-                    tooltip="Library"
-                    active={isStoryPath('/library')}
-                    onClick={handleNavClick}
-                  >
-                    <Library size={14} />
-                    <span>Library</span>
-                  </SidebarLink>
-                  {isAdmin && (
-                    <>
-                      <SidebarLink
-                        href="/reporters"
-                        collapsed={collapsed}
-                        sub
-                        tooltip="Reporters"
-                        active={isStoryPath('/reporters')}
-                        onClick={handleNavClick}
-                      >
-                        <HugeiconsIcon icon={UserGroupIcon} size={14} />
-                        <span>Reporters</span>
-                      </SidebarLink>
-                      <SidebarLink
-                        href="/payouts"
-                        collapsed={collapsed}
-                        sub
-                        tooltip="Payouts"
-                        active={isStoryPath('/payouts')}
-                        onClick={handleNavClick}
-                      >
-                        <DollarSign size={14} />
-                        <span>Payouts</span>
-                      </SidebarLink>
-                      <SidebarLink
-                        href="/appeals"
-                        collapsed={collapsed}
-                        sub
-                        tooltip="Appeals"
-                        active={isStoryPath('/appeals')}
-                        onClick={handleNavClick}
-                      >
-                        <Scale size={14} />
-                        <span>Appeals</span>
-                      </SidebarLink>
-                    </>
+                  {canSee('story-audit') && (
+                    <SidebarLink
+                      href="/story-audit"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Review Queue"
+                      active={isStoryPath('/story-audit')}
+                      onClick={handleNavClick}
+                    >
+                      <ClipboardCheck size={14} />
+                      <span>Review Queue</span>
+                    </SidebarLink>
+                  )}
+                  {canSee('library') && (
+                    <SidebarLink
+                      href="/library"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Library"
+                      active={isStoryPath('/library')}
+                      onClick={handleNavClick}
+                    >
+                      <Library size={14} />
+                      <span>Library</span>
+                    </SidebarLink>
+                  )}
+                  {isAdmin && canSee('reporters') && (
+                    <SidebarLink
+                      href="/reporters"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Reporters"
+                      active={isStoryPath('/reporters')}
+                      onClick={handleNavClick}
+                    >
+                      <HugeiconsIcon icon={UserGroupIcon} size={14} />
+                      <span>Reporters</span>
+                    </SidebarLink>
+                  )}
+                  {isAdmin && canSee('payouts') && (
+                    <SidebarLink
+                      href="/payouts"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Payouts"
+                      active={isStoryPath('/payouts')}
+                      onClick={handleNavClick}
+                    >
+                      <DollarSign size={14} />
+                      <span>Payouts</span>
+                    </SidebarLink>
+                  )}
+                  {isAdmin && canSee('appeals') && (
+                    <SidebarLink
+                      href="/appeals"
+                      collapsed={collapsed}
+                      sub
+                      tooltip="Appeals"
+                      active={isStoryPath('/appeals')}
+                      onClick={handleNavClick}
+                    >
+                      <Scale size={14} />
+                      <span>Appeals</span>
+                    </SidebarLink>
                   )}
                 </div>
               )}
             </div>
           )
         )}
-        <SidebarLink href="/chat" collapsed={collapsed} tooltip="Program Chat" onClick={handleNavClick}>
-          <MessageSquare size={20} />
-          <span className={collapsed ? 'hidden' : ''}>Program Chat</span>
-        </SidebarLink>
-        {!isEditor && (
+        {canSee('chat') && (
+          <SidebarLink href="/chat" collapsed={collapsed} tooltip="Program Chat" onClick={handleNavClick}>
+            <MessageSquare size={20} />
+            <span className={collapsed ? 'hidden' : ''}>Program Chat</span>
+          </SidebarLink>
+        )}
+        {!isEditor && canSee('ondemand') && (
           <SidebarLink href="/ondemand" collapsed={collapsed} tooltip="On-demand Videos" onClick={handleNavClick}>
             <HugeiconsIcon icon={Video01Icon} size={20} />
             <span className={collapsed ? 'hidden' : ''}>On-demand Videos</span>
@@ -289,70 +310,102 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
         )}
         {!isEditor && !isModerator && (
           <>
-            <SidebarLink href="/radio" collapsed={collapsed} tooltip="Radio" onClick={handleNavClick}>
-              <Radio size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Radio</span>
-            </SidebarLink>
-            <SidebarLink href="/radio/reports" collapsed={collapsed} sub tooltip="Reports" onClick={handleNavClick}>
-              <BarChart3 size={14} />
-              <span className={collapsed ? 'hidden' : ''}>Reports</span>
-            </SidebarLink>
-            <SidebarLink href="/radio/logs" collapsed={collapsed} sub tooltip="Traffic Logs" onClick={handleNavClick}>
-              <FileText size={14} />
-              <span className={collapsed ? 'hidden' : ''}>Logs</span>
-            </SidebarLink>
-            <SidebarLink href="/tv" collapsed={collapsed} tooltip="TV" onClick={handleNavClick}>
-              <Tv size={20} />
-              <span className={collapsed ? 'hidden' : ''}>TV</span>
-            </SidebarLink>
-            <SidebarLink href="/tv/logs" collapsed={collapsed} sub tooltip="TV Traffic Logs" onClick={handleNavClick}>
-              <FileText size={14} />
-              <span className={collapsed ? 'hidden' : ''}>Logs</span>
-            </SidebarLink>
-            <SidebarLink href="/epg" collapsed={collapsed} tooltip="EPG" onClick={handleNavClick}>
-              <Calendar size={20} />
-              <span className={collapsed ? 'hidden' : ''}>EPG</span>
-            </SidebarLink>
-            <SidebarLink href="/analytics" collapsed={collapsed} tooltip="Analytics" onClick={handleNavClick}>
-              <HugeiconsIcon icon={Analytics01Icon} size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Analytics</span>
-            </SidebarLink>
-            <SidebarLink href="/events" collapsed={collapsed} tooltip="Events" onClick={handleNavClick}>
-              <Zap size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Events</span>
-            </SidebarLink>
-            <SidebarLink href="/hero-banners" collapsed={collapsed} tooltip="Hero Banners" onClick={handleNavClick}>
-              <ImageIcon size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Hero Banners</span>
-            </SidebarLink>
-            <SidebarLink href="/monetization" collapsed={collapsed} tooltip="Monetization" onClick={handleNavClick}>
-              <DollarSign size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Monetization</span>
-            </SidebarLink>
-            <SidebarLink href="/broadcast" collapsed={collapsed} tooltip="Broadcasts" onClick={handleNavClick}>
-              <RadioTower size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Broadcasts</span>
-            </SidebarLink>
-            <SidebarLink href="/broadcast" collapsed={collapsed} sub tooltip="Live TV" onClick={handleNavClick}>
-              <Tv size={14} />
-              <span className={collapsed ? 'hidden' : ''}>Live TV</span>
-            </SidebarLink>
-            <SidebarLink href="/broadcast/radio" collapsed={collapsed} sub tooltip="Live Radio" onClick={handleNavClick}>
-              <Mic size={14} />
-              <span className={collapsed ? 'hidden' : ''}>Live Radio</span>
-            </SidebarLink>
-            <SidebarLink href="/broadcast/srt-links" collapsed={collapsed} sub tooltip="SRT Links" onClick={handleNavClick}>
-              <Link2 size={14} />
-              <span className={collapsed ? 'hidden' : ''}>SRT Links</span>
-            </SidebarLink>
-            <SidebarLink href="/ads" collapsed={collapsed} tooltip="Ads" onClick={handleNavClick}>
-              <Play size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Ads</span>
-            </SidebarLink>
-            <SidebarLink href="/notifications" collapsed={collapsed} tooltip="Notifications" onClick={handleNavClick}>
-              <Bell size={20} />
-              <span className={collapsed ? 'hidden' : ''}>Notifications</span>
-            </SidebarLink>
+            {canSee('radio') && (
+              <SidebarLink href="/radio" collapsed={collapsed} tooltip="Radio" onClick={handleNavClick}>
+                <Radio size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Radio</span>
+              </SidebarLink>
+            )}
+            {canSee('radio') && (
+              <SidebarLink href="/radio/reports" collapsed={collapsed} sub tooltip="Reports" onClick={handleNavClick}>
+                <BarChart3 size={14} />
+                <span className={collapsed ? 'hidden' : ''}>Reports</span>
+              </SidebarLink>
+            )}
+            {canSee('radio-logs') && (
+              <SidebarLink href="/radio/logs" collapsed={collapsed} sub tooltip="Traffic Logs" onClick={handleNavClick}>
+                <FileText size={14} />
+                <span className={collapsed ? 'hidden' : ''}>Logs</span>
+              </SidebarLink>
+            )}
+            {canSee('tv') && (
+              <SidebarLink href="/tv" collapsed={collapsed} tooltip="TV" onClick={handleNavClick}>
+                <Tv size={20} />
+                <span className={collapsed ? 'hidden' : ''}>TV</span>
+              </SidebarLink>
+            )}
+            {canSee('tv-logs') && (
+              <SidebarLink href="/tv/logs" collapsed={collapsed} sub tooltip="TV Traffic Logs" onClick={handleNavClick}>
+                <FileText size={14} />
+                <span className={collapsed ? 'hidden' : ''}>Logs</span>
+              </SidebarLink>
+            )}
+            {canSee('epg') && (
+              <SidebarLink href="/epg" collapsed={collapsed} tooltip="EPG" onClick={handleNavClick}>
+                <Calendar size={20} />
+                <span className={collapsed ? 'hidden' : ''}>EPG</span>
+              </SidebarLink>
+            )}
+            {canSee('analytics') && (
+              <SidebarLink href="/analytics" collapsed={collapsed} tooltip="Analytics" onClick={handleNavClick}>
+                <HugeiconsIcon icon={Analytics01Icon} size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Analytics</span>
+              </SidebarLink>
+            )}
+            {canSee('events') && (
+              <SidebarLink href="/events" collapsed={collapsed} tooltip="Events" onClick={handleNavClick}>
+                <Zap size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Events</span>
+              </SidebarLink>
+            )}
+            {canSee('hero-banners') && (
+              <SidebarLink href="/hero-banners" collapsed={collapsed} tooltip="Hero Banners" onClick={handleNavClick}>
+                <ImageIcon size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Hero Banners</span>
+              </SidebarLink>
+            )}
+            {canSee('monetization') && (
+              <SidebarLink href="/monetization" collapsed={collapsed} tooltip="Monetization" onClick={handleNavClick}>
+                <DollarSign size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Monetization</span>
+              </SidebarLink>
+            )}
+            {canSee('broadcast') && (
+              <SidebarLink href="/broadcast" collapsed={collapsed} tooltip="Broadcasts" onClick={handleNavClick}>
+                <RadioTower size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Broadcasts</span>
+              </SidebarLink>
+            )}
+            {canSee('broadcast') && (
+              <SidebarLink href="/broadcast" collapsed={collapsed} sub tooltip="Live TV" onClick={handleNavClick}>
+                <Tv size={14} />
+                <span className={collapsed ? 'hidden' : ''}>Live TV</span>
+              </SidebarLink>
+            )}
+            {canSee('broadcast') && (
+              <SidebarLink href="/broadcast/radio" collapsed={collapsed} sub tooltip="Live Radio" onClick={handleNavClick}>
+                <Mic size={14} />
+                <span className={collapsed ? 'hidden' : ''}>Live Radio</span>
+              </SidebarLink>
+            )}
+            {canSee('broadcast') && (
+              <SidebarLink href="/broadcast/srt-links" collapsed={collapsed} sub tooltip="SRT Links" onClick={handleNavClick}>
+                <Link2 size={14} />
+                <span className={collapsed ? 'hidden' : ''}>SRT Links</span>
+              </SidebarLink>
+            )}
+            {canSee('ads') && (
+              <SidebarLink href="/ads" collapsed={collapsed} tooltip="Ads" onClick={handleNavClick}>
+                <Play size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Ads</span>
+              </SidebarLink>
+            )}
+            {canSee('notifications') && (
+              <SidebarLink href="/notifications" collapsed={collapsed} tooltip="Notifications" onClick={handleNavClick}>
+                <Bell size={20} />
+                <span className={collapsed ? 'hidden' : ''}>Notifications</span>
+              </SidebarLink>
+            )}
           </>
         )}
           </>

@@ -5,10 +5,14 @@ import { Download, Loader2 } from "lucide-react"
 
 import { useAuth } from "@/context/AuthContext"
 import { formatBytes, useStoryDownloads } from "@/lib/api/stories"
+import { adminHasPageTag } from "@/lib/pageTags"
 
 export default function DownloadTray() {
-  const { role } = useAuth()
-  const enabled = ["reporter", "editor", "admin"].includes(role || "")
+  const { role, tags } = useAuth()
+  const enabled =
+    role === "reporter" ||
+    role === "editor" ||
+    (role === "admin" && adminHasPageTag(tags, "stories"))
   const { data: jobs = [] } = useStoryDownloads(enabled)
 
   if (!enabled || jobs.length === 0) return null

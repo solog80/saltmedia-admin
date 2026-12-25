@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
+import { adminCanAccessApi, adminCanAccessPage, firstAdminLanding } from '@/lib/pageTags';
 
 const publicPaths = ['/login', '/api/login', '/api/logout', '/register', '/api/register', '/invite', '/api/invite', '/api/hls', '/api/whep', '/api/hooks/mediamtx', '/api/stories/share', '/reader.js', '/_next', '/favicon.ico', '/Salt_Media_App_Logo.png', '/Dolmites.jpg', '/google.svg'];
 const moderatorAllowed = ['/ondemand', '/api', '/home', '/login', '/news', '/chat'];
@@ -7,21 +8,41 @@ const editorAllowed = ['/news', '/story-audit', '/stories', '/pitches', '/earnin
 const reporterAllowed = ['/stories', '/api/stories', '/pitches', '/api/pitches', '/earnings', '/api/earnings', '/api/media', '/api/login', '/api/logout', '/login'];
 const accountsAllowed = ['/payouts', '/api/payouts', '/api/session', '/api/login', '/api/logout', '/login'];
 
-function decodeToken(token: string) {
+interface DecodedToken {
+  exp?: number;
+  role?: string;
+  tags?: unknown;
+  [key: string]: unknown;
+}
+
+function decodeToken(token: string): DecodedToken | null {
   try {
     const payload = token.split('.')[1];
     if (!payload) return null;
     const base64 = payload.replace(/-/g, '+').replace(/_/g, '/');
     const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), '=');
-    return JSON.parse(atob(padded));
+    return JSON.parse(atob(padded)) as DecodedToken;
   } catch {
     return null;
   }
 }
 
-function isTokenUnexpired(decoded: any): boolean {
+function isTokenUnexpired(decoded: DecodedToken | null): boolean {
   if (!decoded || typeof decoded.exp !== 'number') return false;
   return decoded.exp * 1000 > Date.now();
+}
+
+function adminTagsFromDecoded(decoded: DecodedToken | null): string[] | undefined {
+  if (!decoded || !Array.isArray(decoded.tags)) return undefined;
+  return decoded.tags.filter((tag: unknown): tag is string => typeof tag === 'string');
+}
+
+function landingForDecoded(decoded: DecodedToken | null): string {
+  if (decoded?.role === 'admin') return firstAdminLanding(adminTagsFromDecoded(decoded));
+  if (decoded?.role === 'reporter') return '/pitches';
+  if (decoded?.role === 'editor') return '/news';
+  if (decoded?.role === 'accounts') return '/payouts';
+  return '/home';
 }
 
 const assetPattern = /\.(?:png|jpe?g|gif|svg|webp|avif|ico|css|js|map|woff2?|ttf|otf|webmanifest)$/i;
@@ -40,15 +61,7 @@ export async function middleware(request: NextRequest) {
       if (token) {
         const decoded = decodeToken(token.value);
         if (isTokenUnexpired(decoded)) {
-          const landing =
-            decoded?.role === 'reporter'
-              ? '/pitches'
-              : decoded?.role === 'editor'
-                ? '/news'
-                : decoded?.role === 'accounts'
-                  ? '/payouts'
-                  : '/home';
-          return NextResponse.redirect(new URL(landing, request.url));
+          return NextResponse.redirect(new URL(landingForDecoded(decoded), request.url));
         }
       }
     }
@@ -81,6 +94,18 @@ export async function middleware(request: NextRequest) {
     const response = NextResponse.redirect(new URL('/login', request.url));
     response.cookies.delete('firebaseToken');
     return response;
+  }
+
+  if (role === 'admin') {
+    const tags = adminTagsFromDecoded(decoded);
+    if (pathname.startsWith('/api/')) {
+      if (!adminCanAccessApi(tags, pathname)) {
+        return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+      }
+    } else if (!adminCanAccessPage(tags, pathname)) {
+      return NextResponse.redirect(new URL(firstAdminLanding(tags), request.url));
+    }
+    return NextResponse.next();
   }
 
   if (role === 'moderator') {

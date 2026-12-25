@@ -32,15 +32,63 @@ import { Label } from '@/components/ui/label';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Loader2 } from 'lucide-react';
+import { ADMIN_ALL_TAG, ADMIN_PAGE_TAGS } from '@/lib/pageTags';
+import { useAuth } from '@/context/AuthContext';
 
 interface User {
   id: string;
   email?: string | null;
   role: string;
+  tags?: string[] | null;
   name?: string;
   phone?: string | null;
   whatsapp_alerts?: boolean;
   whatsapp_opted_out_at?: string | null;
+}
+
+function AdminPageTagPicker({
+  value,
+  onChange,
+}: {
+  value: string[];
+  onChange: (next: string[]) => void;
+}) {
+  const toggle = (key: string) => {
+    if (key === ADMIN_ALL_TAG) {
+      onChange([ADMIN_ALL_TAG]);
+      return;
+    }
+    const withoutAll = value.filter((t) => t !== ADMIN_ALL_TAG);
+    const next = withoutAll.includes(key)
+      ? withoutAll.filter((t) => t !== key)
+      : [...withoutAll, key];
+    onChange(next.length ? next : [ADMIN_ALL_TAG]);
+  };
+  const isAll = value.includes(ADMIN_ALL_TAG);
+
+  return (
+    <div className="grid gap-2 rounded-md border border-white/20 p-3">
+      <div>
+        <Label>Page access (Admin)</Label>
+        <p className="text-xs text-white/50">Choose the pages this admin can see.</p>
+      </div>
+      <label className="flex items-center gap-2 text-sm font-medium text-white">
+        <Checkbox checked={isAll} onCheckedChange={() => toggle(ADMIN_ALL_TAG)} />
+        Full access (all pages)
+      </label>
+      <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+        {ADMIN_PAGE_TAGS.map((tag) => (
+          <label key={tag.key} className="flex items-center gap-2 text-sm text-white/80">
+            <Checkbox
+              checked={!isAll && value.includes(tag.key)}
+              onCheckedChange={() => toggle(tag.key)}
+            />
+            <span>{tag.label}</span>
+          </label>
+        ))}
+      </div>
+    </div>
+  );
 }
 
 interface GetUsersPaginatedResponse {
@@ -56,6 +104,7 @@ interface UpdateUserRolePayload {
   newRole: string;
   phone?: string;
   whatsappAlerts?: boolean;
+  tags?: string[];
 }
 
 interface CreateUserPayload {
@@ -64,15 +113,18 @@ interface CreateUserPayload {
   role: string;
   phone?: string;
   whatsappAlerts?: boolean;
+  tags?: string[];
 }
 
 const UserManagementPage = () => {
   const queryClient = useQueryClient();
+  const { uid, refreshSession } = useAuth();
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [editingUser, setEditingUser] = useState<User | null>(null);
   const [selectedRole, setSelectedRole] = useState('');
   const [editingPhone, setEditingPhone] = useState('');
   const [editingWhatsApp, setEditingWhatsApp] = useState(false);
+  const [editingTags, setEditingTags] = useState<string[]>([]);
 
   const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
@@ -80,6 +132,7 @@ const UserManagementPage = () => {
   const [newRole, setNewRole] = useState('viewer');
   const [newPhone, setNewPhone] = useState('');
   const [newWhatsApp, setNewWhatsApp] = useState(false);
+  const [newTags, setNewTags] = useState<string[]>([ADMIN_ALL_TAG]);
 
   const [searchInput, setSearchInput] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
@@ -125,13 +178,20 @@ const UserManagementPage = () => {
       });
       return await res.json();
     },
-    onSuccess: () => {
+    onSuccess: async (_data, variables) => {
       queryClient.invalidateQueries({ queryKey: ['users', tab, effectiveSearch] });
       setIsEditModalOpen(false);
       setEditingUser(null);
       setSelectedRole('');
       setEditingPhone('');
       setEditingWhatsApp(false);
+      setEditingTags([]);
+      // If an admin changed their own tags, refresh their session claims and
+      // reload immediately so the new page access applies without re-login.
+      if (uid && variables.userId === uid) {
+        const refreshed = await refreshSession(true);
+        if (refreshed) window.location.reload();
+      }
     },
     onError: (err) => {
       console.error("Error updating user role:", err);
@@ -158,6 +218,7 @@ const UserManagementPage = () => {
       setNewRole('viewer');
       setNewPhone('');
       setNewWhatsApp(false);
+      setNewTags([ADMIN_ALL_TAG]);
     },
     onError: (err) => {
       console.error("Error creating user:", err);
@@ -170,6 +231,13 @@ const UserManagementPage = () => {
     setSelectedRole(user.role);
     setEditingPhone(user.phone || '');
     setEditingWhatsApp(Boolean(user.whatsapp_alerts));
+    setEditingTags(
+      Array.isArray(user.tags) && user.tags.length > 0
+        ? user.tags
+        : user.role === 'admin'
+          ? [ADMIN_ALL_TAG]
+          : []
+    );
     setIsEditModalOpen(true);
   };
 
@@ -184,6 +252,7 @@ const UserManagementPage = () => {
         newRole: selectedRole,
         phone: editingPhone.trim(),
         whatsappAlerts: editingWhatsApp,
+        ...(selectedRole === 'admin' ? { tags: editingTags.length ? editingTags : [ADMIN_ALL_TAG] } : {}),
       });
     }
   };
@@ -199,6 +268,7 @@ const UserManagementPage = () => {
       role: newRole,
       phone: newPhone.trim(),
       whatsappAlerts: newWhatsApp,
+      ...(newRole === 'admin' ? { tags: newTags.length ? newTags : [ADMIN_ALL_TAG] } : {}),
     });
   };
 
@@ -287,7 +357,14 @@ const UserManagementPage = () => {
                     <TableRow key={user.id} className="border-white/20 hover:bg-white/5">
                       <TableCell className="font-medium text-white">{user.email || 'Anonymous'}</TableCell>
                       <TableCell className="text-white/80">{user.name || 'N/A'}</TableCell>
-                      <TableCell className="capitalize text-white/80">{user.role || 'N/A'}</TableCell>
+                      <TableCell className="capitalize text-white/80">
+                        <div>{user.role || 'N/A'}</div>
+                        {user.role === 'admin' && Array.isArray(user.tags) && user.tags.length > 0 && (
+                          <div className="mt-1 text-xs normal-case text-white/50">
+                            {user.tags.join(', ')}
+                          </div>
+                        )}
+                      </TableCell>
                       <TableCell className="text-white/60">
                         {user.whatsapp_alerts
                           ? user.whatsapp_opted_out_at
@@ -372,6 +449,9 @@ const UserManagementPage = () => {
                 </SelectContent>
               </Select>
             </div>
+            {selectedRole === 'admin' && (
+              <AdminPageTagPicker value={editingTags} onChange={setEditingTags} />
+            )}
             <div className="grid gap-2">
               <Label htmlFor="edit-phone">Phone (WhatsApp)</Label>
               <Input
@@ -444,6 +524,9 @@ const UserManagementPage = () => {
                 </SelectContent>
               </Select>
             </div>
+            {newRole === 'admin' && (
+              <AdminPageTagPicker value={newTags} onChange={setNewTags} />
+            )}
             <div className="grid gap-2">
               <Label htmlFor="newPhone">Phone (WhatsApp)</Label>
               <Input

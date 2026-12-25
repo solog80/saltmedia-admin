@@ -35,7 +35,8 @@ export async function POST(req: NextRequest) {
       console.warn('API login: createSessionCookie failed, falling back to ID token:', sessionErr?.message);
     }
 
-    const response = NextResponse.json({ message: 'Login successful', role });
+    const tags = Array.isArray(decoded.tags) ? (decoded.tags as string[]) : undefined;
+    const response = NextResponse.json({ message: 'Login successful', role, tags });
     response.cookies.set('firebaseToken', cookieValue, {
       httpOnly: true,
       secure: process.env.NODE_ENV === 'production',

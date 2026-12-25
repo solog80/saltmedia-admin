@@ -54,12 +54,29 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  if (!(await requireAdmin(request))) {
+  const session = await requireAdmin(request);
+  if (!session) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
   const body = await request.json();
   const action = body?.action;
   delete body?.action;
+
+  // Page tags can only be changed by a full-access admin, so a restricted admin
+  // with user-management access cannot grant themselves more pages.
+  if (body && Object.prototype.hasOwnProperty.call(body, 'tags')) {
+    const callerTags = session.tags;
+    const restricted =
+      Array.isArray(callerTags) &&
+      callerTags.length > 0 &&
+      !callerTags.includes('all');
+    if (restricted) {
+      return NextResponse.json(
+        { error: 'Only a full-access admin can change page tags' },
+        { status: 403 },
+      );
+    }
+  }
 
   switch (action) {
     case 'createUser':

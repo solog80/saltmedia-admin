@@ -8,6 +8,7 @@ interface AuthContextType {
   user: User | null;
   uid: string | null;
   role: string | null;
+  tags: string[] | null;
   isReporter: boolean | null;
   isPermanent: boolean | null;
   loading: boolean;
@@ -18,6 +19,7 @@ const AuthContext = createContext<AuthContextType>({
   user: null,
   uid: null,
   role: null,
+  tags: null,
   isReporter: null,
   isPermanent: null,
   loading: true,
@@ -35,6 +37,10 @@ let rawFetch: typeof window.fetch | null = null;
 let interceptorInstalled = false;
 let lastSyncSuccessAt = 0;
 let refreshInFlight: Promise<boolean> | null = null;
+// Admins refresh their ID token once per page load so page-tag changes made by
+// another admin take effect on the next reload instead of waiting for the
+// token/claims cache to expire.
+let adminClaimsRefreshed = false;
 
 function getRawFetch(): typeof window.fetch {
   if (!rawFetch && typeof window !== 'undefined') {
@@ -174,8 +180,10 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
 
   const [user, setUser] = useState<User | null>(null);
   const [role, setRole] = useState<string | null>(null);
+  const [claimTags, setClaimTags] = useState<string[] | null>(null);
   const [sessionRole, setSessionRole] = useState<string | null>(null);
   const [sessionUid, setSessionUid] = useState<string | null>(null);
+  const [sessionTags, setSessionTags] = useState<string[] | null>(null);
   const [sessionIsReporter, setSessionIsReporter] = useState<boolean | null>(null);
   const [sessionIsPermanent, setSessionIsPermanent] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
@@ -191,6 +199,8 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (cancelled) return;
         if (body?.role) setSessionRole(String(body.role));
         if (body?.uid) setSessionUid(String(body.uid));
+        if (Array.isArray(body?.tags)) setSessionTags(body.tags.map(String));
+        else if (body?.tags === null) setSessionTags(null);
         if (typeof body?.isReporter === "boolean") setSessionIsReporter(body.isReporter);
         if (typeof body?.isPermanent === "boolean") setSessionIsPermanent(body.isPermanent);
       })
@@ -209,13 +219,25 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       setUser(u);
       if (u) {
         try {
-          setRole(((await u.getIdTokenResult()).claims.role as string) || null);
+          let tokenResult = await u.getIdTokenResult();
+          const claimRole = (tokenResult.claims.role as string) || null;
+          if (claimRole === 'admin' && !adminClaimsRefreshed) {
+            adminClaimsRefreshed = true;
+            await u.getIdToken(true);
+            tokenResult = await u.getIdTokenResult();
+          }
+          setRole((tokenResult.claims.role as string) || null);
+          const rawTags = tokenResult.claims.tags;
+          setClaimTags(Array.isArray(rawTags) ? rawTags.map(String) : null);
           await syncCookieFromFirebase(false, u);
         } catch {
           setRole(null);
+          setClaimTags(null);
         }
       } else {
+        adminClaimsRefreshed = false;
         setRole(null);
+        setClaimTags(null);
       }
       setLoading(false);
     };
@@ -263,6 +285,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         user,
         uid: sessionUid || user?.uid || null,
         role: sessionRole || role,
+        tags: claimTags ?? sessionTags,
         isReporter: sessionIsReporter,
         isPermanent: sessionIsPermanent,
         loading,

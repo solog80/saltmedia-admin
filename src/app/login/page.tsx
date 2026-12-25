@@ -13,6 +13,7 @@ import {
 } from 'firebase/auth';
 import { auth } from '@/lib/firebase';
 import { authErrorMessage } from '@/lib/authErrorMessage';
+import { firstAdminLanding } from '@/lib/pageTags';
 
 export default function LoginPage() {
   const [email, setEmail] = useState('');
@@ -79,7 +80,9 @@ export default function LoginPage() {
           ? '/news'
           : data.role === 'accounts'
             ? '/payouts'
-            : '/home';
+            : data.role === 'admin'
+              ? firstAdminLanding(Array.isArray(data.tags) ? data.tags.map(String) : undefined)
+              : '/home';
   };
 
   const handleLogin = async (e: React.FormEvent<HTMLFormElement>) => {
