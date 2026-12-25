@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/dialog"
 import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
+import { Textarea } from "@/components/ui/textarea"
 import {
   Select,
   SelectContent,
@@ -58,6 +59,19 @@ interface FormState {
   isReporter: boolean
   joomlaAuthorId: string
   joomlaAuthorName: string
+}
+
+function planOptionLabel(p: { name: string; plan_type: string; monthly_base_stories?: number }): string {
+  if (p.plan_type === "threshold") return `${p.name} (threshold ${p.monthly_base_stories ?? 60})`
+  if (p.plan_type === "permanent") return `${p.name} (permanent — salaried)`
+  return `${p.name} (per story)`
+}
+
+interface BulkInviteResult {
+  sent: number
+  failed: number
+  errors: string[]
+  links: string[]
 }
 
 function weight(value: string): number {
@@ -104,6 +118,13 @@ export default function ReportersPage() {
     whatsappQueued: boolean
     email: string
   } | null>(null)
+  const [bulkOpen, setBulkOpen] = useState(false)
+  const [bulkText, setBulkText] = useState("")
+  const [bulkRole, setBulkRole] = useState<"reporter" | "editor">("reporter")
+  const [bulkPlanId, setBulkPlanId] = useState("")
+  const [bulkWhatsApp, setBulkWhatsApp] = useState(true)
+  const [bulkSaving, setBulkSaving] = useState(false)
+  const [bulkResult, setBulkResult] = useState<BulkInviteResult | null>(null)
 
   function openCreate() {
     setEditing(null)
@@ -224,6 +245,84 @@ export default function ReportersPage() {
     }
   }
 
+  function openBulk() {
+    setBulkText("")
+    setBulkRole("reporter")
+    setBulkPlanId("")
+    setBulkWhatsApp(true)
+    setBulkResult(null)
+    setBulkOpen(true)
+  }
+
+  async function handleBulkInvite() {
+    setBulkResult(null)
+    const lines = bulkText
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line && !line.startsWith("#"))
+    if (lines.length === 0) {
+      setBulkResult({ sent: 0, failed: 0, errors: ["Paste at least one reporter line."], links: [] })
+      return
+    }
+    const parsed = lines.map((line, index) => {
+      const parts = (line.includes("\t") ? line.split("\t") : line.split(",")).map((part) => part.trim())
+      const fullName = parts[0] || ""
+      const email = parts[1] || ""
+      const phone = parts[2] || ""
+      const employeeCode = parts[3] || ""
+      if (!fullName || !email || !email.includes("@")) {
+        return { line: index + 1, raw: line, error: "Use: Full name, email, phone, employee code (phone and code optional)" }
+      }
+      return { line: index + 1, fullName, email, phone, employeeCode, error: "" }
+    })
+    const result: BulkInviteResult = { sent: 0, failed: 0, errors: [], links: [] }
+    setBulkSaving(true)
+    try {
+      for (const row of parsed) {
+        if (row.error) {
+          result.failed++
+          result.errors.push(`Line ${row.line}: ${row.error}`)
+          continue
+        }
+        const profile: ReporterInput = {
+          fullName: row.fullName || "",
+          email: row.email || "",
+          phone: row.phone || "",
+          whatsappAlerts: bulkWhatsApp && Boolean(row.phone),
+          role: bulkRole,
+          employeeCode: row.employeeCode || "",
+          defaultTvWeight: weight(EMPTY.defaultTvWeight),
+          defaultRadioWeight: weight(EMPTY.defaultRadioWeight),
+          defaultWebsiteWeight: weight(EMPTY.defaultWebsiteWeight),
+          defaultSocialWeight: weight(EMPTY.defaultSocialWeight),
+          defaultLiveTvWeight: weight(EMPTY.defaultLiveTvWeight),
+          defaultLiveRadioWeight: weight(EMPTY.defaultLiveRadioWeight),
+          planId: bulkPlanId || undefined,
+          isReporter: bulkRole === "reporter",
+          active: true,
+        }
+        try {
+          const res = await fetch("/api/reporters/invite", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(profile),
+          })
+          const data = await res.json().catch(() => ({}))
+          if (!res.ok) throw new Error(data?.error || "Could not send invite")
+          result.sent++
+          if (data?.inviteLink) result.links.push(String(data.inviteLink))
+        } catch (e) {
+          result.failed++
+          result.errors.push(`${row.email}: ${e instanceof Error ? e.message : "Could not send invite"}`)
+        }
+      }
+      setBulkResult(result)
+      if (result.sent > 0) await refetch()
+    } finally {
+      setBulkSaving(false)
+    }
+  }
+
   return (
     <div className="space-y-6 p-4 sm:p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -241,6 +340,10 @@ export default function ReportersPage() {
             />
             Show non-reporting profiles
           </label>
+          <Button variant="outline" onClick={openBulk}>
+            <Plus size={16} />
+            Bulk invite
+          </Button>
           <Button onClick={openCreate}>
             <Plus size={16} />
             Add Reporter
@@ -484,12 +587,7 @@ export default function ReportersPage() {
                 <SelectContent className="border-white/20 bg-zinc-900 text-white">
                   {(plansQuery.data || []).map((p) => (
                     <SelectItem key={p.id} value={p.id}>
-                      {p.name}
-                      {p.plan_type === "threshold"
-                        ? ` (threshold ${p.monthly_base_stories})`
-                        : p.plan_type === "permanent"
-                          ? " (permanent — salaried)"
-                          : " (per story)"}
+                      {planOptionLabel(p)}
                     </SelectItem>
                   ))}
                 </SelectContent>
@@ -626,6 +724,106 @@ export default function ReportersPage() {
             <Button onClick={handleSave} disabled={saving}>
               {saving && <Loader2 className="animate-spin" size={15} />}
               {editing ? "Save changes" : inviteMode ? "Send invite" : "Create reporter"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={bulkOpen} onOpenChange={setBulkOpen}>
+        <DialogContent className="sm:max-w-2xl max-h-[90vh] overflow-y-auto">
+          <DialogHeader>
+            <DialogTitle>Bulk invite reporters</DialogTitle>
+            <DialogDescription>
+              One person per line: <code>Full name, email, phone, employee code</code>. Phone and employee code are
+              optional. Each invite is sent by email, and WhatsApp when a phone is provided and alerts are enabled.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-4 py-2">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label>Role</Label>
+                <Select value={bulkRole} onValueChange={(v) => setBulkRole((v as "reporter" | "editor") || "reporter")}>
+                  <SelectTrigger className="border-white/20 bg-zinc-900 text-white">
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent className="border-border bg-popover text-popover-foreground">
+                    <SelectItem value="reporter">Reporter</SelectItem>
+                    <SelectItem value="editor">Editor</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              <div className="grid gap-2">
+                <Label>Compensation plan</Label>
+                <Select value={bulkPlanId || "default"} onValueChange={(v) => setBulkPlanId(v === "default" ? "" : v || "")}>
+                  <SelectTrigger className="border-white/20 bg-zinc-900 text-white">
+                    <SelectValue placeholder="Default" />
+                  </SelectTrigger>
+                  <SelectContent className="border-border bg-popover text-popover-foreground">
+                    <SelectItem value="default">Default (Standard per-story)</SelectItem>
+                    {(plansQuery.data || []).map((p) => (
+                      <SelectItem key={p.id} value={p.id}>
+                        {planOptionLabel(p)}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+            <label className="flex items-center gap-2 text-sm text-white/80">
+              <Checkbox
+                checked={bulkWhatsApp}
+                onCheckedChange={(v) => setBulkWhatsApp(Boolean(v))}
+              />
+              Enable Story Desk WhatsApp alerts for rows with a phone number
+            </label>
+            <div className="grid gap-2">
+              <Label htmlFor="bulk-invite-lines">Reporter list</Label>
+              <Textarea
+                id="bulk-invite-lines"
+                value={bulkText}
+                onChange={(e) => setBulkText(e.target.value)}
+                rows={8}
+                placeholder={"Jane Doe, jane@example.com, +256700000001, EMP001\nJohn Doe, john@example.com"}
+                className="border-white/20 bg-white/5 font-mono text-xs text-white placeholder:text-white/30"
+              />
+            </div>
+            {bulkResult && (
+              <div className="space-y-2 rounded-md border border-white/15 bg-white/5 p-3 text-sm">
+                <p className="text-white">
+                  Sent {bulkResult.sent} invite{bulkResult.sent === 1 ? "" : "s"}
+                  {bulkResult.failed > 0 ? `, ${bulkResult.failed} failed` : "."}
+                </p>
+                {bulkResult.errors.length > 0 && (
+                  <ul className="list-disc space-y-1 pl-5 text-xs text-red-300">
+                    {bulkResult.errors.map((err, i) => (
+                      <li key={i}>{err}</li>
+                    ))}
+                  </ul>
+                )}
+                {bulkResult.links.length > 0 && (
+                  <details className="text-xs text-white/60">
+                    <summary className="cursor-pointer">Invite links ({bulkResult.links.length})</summary>
+                    <div className="mt-2 max-h-40 space-y-1 overflow-y-auto">
+                      {bulkResult.links.map((link, i) => (
+                        <a key={i} href={link} target="_blank" rel="noreferrer" className="block break-all text-blue-300 underline">
+                          {link}
+                        </a>
+                      ))}
+                    </div>
+                  </details>
+                )}
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setBulkOpen(false)} disabled={bulkSaving}>
+              Close
+            </Button>
+            <Button onClick={handleBulkInvite} disabled={bulkSaving}>
+              {bulkSaving && <Loader2 className="animate-spin" size={15} />}
+              Send bulk invites
             </Button>
           </DialogFooter>
         </DialogContent>
