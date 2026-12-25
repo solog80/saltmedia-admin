@@ -74,6 +74,15 @@ export async function middleware(request: NextRequest) {
 
   const role = decoded?.role;
 
+  if (!role || !['admin', 'moderator', 'editor', 'accounts', 'reporter'].includes(role)) {
+    if (pathname.startsWith('/api/')) {
+      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
+    }
+    const response = NextResponse.redirect(new URL('/login', request.url));
+    response.cookies.delete('firebaseToken');
+    return response;
+  }
+
   if (role === 'moderator') {
     const allowed = moderatorAllowed.some(p => pathname.startsWith(p));
     if (!allowed) {

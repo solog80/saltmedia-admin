@@ -13,12 +13,15 @@ import LogoutButton from './LogoutButton';
 import { useAuth } from '@/context/AuthContext';
 
 const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean; onClose?: () => void }) => {
-  const { isReporter: isActiveReporter, isPermanent } = useAuth();
+  const { role: authRole, isReporter: isActiveReporter, isPermanent } = useAuth();
+  const effectiveRole = authRole || role || null;
   const showEarnings = isActiveReporter !== false && isPermanent !== true;
-  const isEditor = role === 'editor';
-  const isModerator = role === 'moderator';
-  const isReporter = role === 'reporter';
-  const isAccounts = role === 'accounts';
+  const isAdmin = effectiveRole === 'admin';
+  const isEditor = effectiveRole === 'editor';
+  const isModerator = effectiveRole === 'moderator';
+  const isReporter = effectiveRole === 'reporter';
+  const isAccounts = effectiveRole === 'accounts';
+  const isStaffNav = isAdmin || isEditor || isModerator;
   const pathname = usePathname();
 
   const [collapsed, setCollapsed] = useState(false);
@@ -120,7 +123,7 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
               </SidebarLink>
             )}
           </>
-        ) : (
+        ) : isStaffNav ? (
           <>
         {!isEditor && (
           <SidebarLink href="/home" collapsed={collapsed} tooltip="Dashboard" onClick={handleNavClick}>
@@ -144,7 +147,7 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
           <Newspaper size={20} />
           <span className={collapsed ? 'hidden' : ''}>News</span>
         </SidebarLink>
-        {(isEditor || role === 'admin') && (
+        {(isEditor || isAdmin) && (
           collapsed ? (
             <button
               type="button"
@@ -232,7 +235,7 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
                     <Library size={14} />
                     <span>Library</span>
                   </SidebarLink>
-                  {role === 'admin' && (
+                  {isAdmin && (
                     <>
                       <SidebarLink
                         href="/reporters"
@@ -353,6 +356,10 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
           </>
         )}
           </>
+        ) : (
+          <div className="px-3 py-2 text-xs text-white/50">
+            {effectiveRole ? "No Story Desk access for this account." : "Loading your workspace…"}
+          </div>
         )}
       </nav>
 
