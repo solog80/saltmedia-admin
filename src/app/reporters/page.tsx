@@ -584,7 +584,7 @@ export default function ReportersPage() {
                 <SelectTrigger className="w-full border-white/20 bg-zinc-900 text-white">
                   <SelectValue placeholder="Default (Standard per-story)" />
                 </SelectTrigger>
-                <SelectContent className="border-white/20 bg-zinc-900 text-white">
+                <SelectContent className="w-[24rem] max-w-[90vw] border-white/20 bg-zinc-900 text-white">
                   {(plansQuery.data || []).map((p) => (
                     <SelectItem key={p.id} value={p.id}>
                       {planOptionLabel(p)}
@@ -756,10 +756,10 @@ export default function ReportersPage() {
               <div className="grid gap-2">
                 <Label>Compensation plan</Label>
                 <Select value={bulkPlanId || "default"} onValueChange={(v) => setBulkPlanId(v === "default" ? "" : v || "")}>
-                  <SelectTrigger className="border-white/20 bg-zinc-900 text-white">
+                  <SelectTrigger className="w-full border-white/20 bg-zinc-900 text-white">
                     <SelectValue placeholder="Default" />
                   </SelectTrigger>
-                  <SelectContent className="border-border bg-popover text-popover-foreground">
+                  <SelectContent className="w-[26rem] max-w-[90vw] border-border bg-popover text-popover-foreground">
                     <SelectItem value="default">Default (Standard per-story)</SelectItem>
                     {(plansQuery.data || []).map((p) => (
                       <SelectItem key={p.id} value={p.id}>
