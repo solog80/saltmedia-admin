@@ -15,8 +15,50 @@ export default function RegisterPage() {
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<{ email: string; role: string } | null>(null)
 
+  async function signInWithRole(user: User, role: string) {
+    const freshToken = await user.getIdToken(true)
+    const login = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: freshToken }),
+    })
+    const loginBody = await login.json().catch(() => ({}))
+    if (!login.ok) throw new Error(loginBody?.message || "Sign-in failed")
+    window.location.href =
+      role === "reporter"
+        ? "/pitches"
+        : role === "editor"
+          ? "/news"
+          : role === "accounts"
+            ? "/payouts"
+            : "/home"
+  }
+
   async function finishRegistration(user: User) {
     const idToken = await user.getIdToken()
+
+    // If this browser opened an invite link earlier, claim that invite instead
+    // of creating a viewer account; the invite defines the correct staff role.
+    let pendingInviteToken = ""
+    try {
+      pendingInviteToken = localStorage.getItem("pendingInviteToken") || ""
+    } catch {}
+    if (pendingInviteToken) {
+      const claim = await fetch("/api/invite/claim", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ token: pendingInviteToken, idToken }),
+      })
+      const claimBody = await claim.json().catch(() => ({}))
+      if (claim.ok) {
+        try {
+          localStorage.removeItem("pendingInviteToken")
+        } catch {}
+        await signInWithRole(user, String(claimBody?.role || "reporter"))
+        return
+      }
+    }
+
     const res = await fetch("/api/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -27,22 +69,7 @@ export default function RegisterPage() {
 
     const role = String(data?.role || "viewer")
     if (STAFF_ROLES.includes(role)) {
-      const freshToken = await user.getIdToken(true)
-      const login = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken: freshToken }),
-      })
-      const loginBody = await login.json().catch(() => ({}))
-      if (!login.ok) throw new Error(loginBody?.message || "Sign-in failed")
-      window.location.href =
-        role === "reporter"
-          ? "/pitches"
-          : role === "editor"
-            ? "/news"
-            : role === "accounts"
-              ? "/payouts"
-              : "/home"
+      await signInWithRole(user, role)
       return
     }
 
