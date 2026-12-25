@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState } from 'react';
+import Link from 'next/link';
 import {
   signInWithEmailAndPassword,
   signInWithCustomToken,
@@ -407,9 +408,9 @@ export default function LoginPage() {
           {/* Register Link */}
           <div className="mt-6 flex items-center justify-center space-x-1 text-sm text-white">
             <span>Don&apos;t have an account?</span>
-            <button className="text-white hover:underline transition">
-              Register
-            </button>
+            <Link href="/register" className="text-white underline hover:text-white/80 transition">
+              Create account
+            </Link>
           </div>
         </div>
       </div>
