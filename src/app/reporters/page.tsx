@@ -277,6 +277,7 @@ export default function ReportersPage() {
             <TableHeader>
               <TableRow className="hover:bg-transparent">
                 <TableHead>Name</TableHead>
+                <TableHead>Plan</TableHead>
                 <TableHead>Email</TableHead>
                 <TableHead>Joomla author</TableHead>
                 <TableHead>Code</TableHead>
@@ -295,6 +296,14 @@ export default function ReportersPage() {
               {reporters.map((r) => (
                 <TableRow key={r.id}>
                   <TableCell className="font-medium text-white">{r.full_name || "—"}</TableCell>
+                  <TableCell className="text-white/70">
+                    {r.compensation_plans?.name || "—"}
+                    {r.compensation_plans?.plan_type === "permanent" && (
+                      <Badge className="ml-2 border-amber-400/30 bg-amber-500/15 text-amber-200">
+                        Permanent
+                      </Badge>
+                    )}
+                  </TableCell>
                   <TableCell className="text-white/70">{r.email || "—"}</TableCell>
                   <TableCell className="text-white/70">{r.joomla_author_name || "—"}</TableCell>
                   <TableCell className="text-white/70">{r.employee_code || "—"}</TableCell>
@@ -459,7 +468,15 @@ export default function ReportersPage() {
               <Label>Compensation plan</Label>
               <Select
                 value={form.planId}
-                onValueChange={(v) => setForm({ ...form, planId: v || "" })}
+                onValueChange={(v) => {
+                  const plan = (plansQuery.data || []).find((p) => p.id === v)
+                  setForm({
+                    ...form,
+                    planId: v || "",
+                    isReporter:
+                      plan?.plan_type === "permanent" && form.role === "reporter" ? true : form.isReporter,
+                  })
+                }}
               >
                 <SelectTrigger className="w-full border-white/20 bg-zinc-900 text-white">
                   <SelectValue placeholder="Default (Standard per-story)" />
@@ -470,11 +487,19 @@ export default function ReportersPage() {
                       {p.name}
                       {p.plan_type === "threshold"
                         ? ` (threshold ${p.monthly_base_stories})`
-                        : " (per story)"}
+                        : p.plan_type === "permanent"
+                          ? " (permanent — salaried)"
+                          : " (per story)"}
                     </SelectItem>
                   ))}
                 </SelectContent>
               </Select>
+              {plansQuery.data?.find((p) => p.id === form.planId)?.plan_type === "permanent" && (
+                <p className="text-xs text-amber-200/70">
+                  Permanent staff are included in the reporters directory and can file stories, but
+                  they receive a salary and are excluded from payouts and My Earnings.
+                </p>
+              )}
             </div>
             <div className="grid gap-2">
               <Label>Joomla author (for web story credit)</Label>
@@ -521,7 +546,7 @@ export default function ReportersPage() {
                   checked={form.isReporter}
                   onCheckedChange={(v) => setForm({ ...form, isReporter: Boolean(v) })}
                 />
-                Active reporter (included in the reporters directory and payouts)
+                Active reporter (included in the reporters directory and assignments)
               </label>
             )}
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">

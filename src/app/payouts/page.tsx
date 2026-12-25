@@ -544,7 +544,7 @@ export default function PayoutsPage() {
                         </Badge>
                       )}
                     </TableCell>
-                    <TableCell className="text-white/70">{p.plan_type}</TableCell>
+                    <TableCell className="text-white/70">{p.plan_type === "permanent" ? "permanent (salaried)" : p.plan_type}</TableCell>
                     <TableCell className="text-white/70">{money(p.tv_rate, p.currency)}</TableCell>
                     <TableCell className="text-white/70">{money(p.live_tv_rate, p.currency)}</TableCell>
                     <TableCell className="text-white/70">{money(p.radio_rate, p.currency)}</TableCell>
@@ -604,9 +604,25 @@ export default function PayoutsPage() {
                 <Label>Plan type</Label>
                 <Select
                   value={planForm.planType}
-                  onValueChange={(v) =>
-                    setPlanForm({ ...planForm, planType: (v as "per_story" | "threshold") || "per_story" })
-                  }
+                  onValueChange={(v) => {
+                    const planType = (v as "per_story" | "threshold" | "permanent") || "per_story"
+                    setPlanForm({
+                      ...planForm,
+                      planType,
+                      ...(planType === "permanent"
+                        ? {
+                            tvRate: 0,
+                            radioRate: 0,
+                            liveTvRate: 0,
+                            liveRadioRate: 0,
+                            websiteRate: 0,
+                            socialRate: 0,
+                            monthlyBaseStories: 0,
+                            thresholdFallback: false,
+                          }
+                        : {}),
+                    })
+                  }}
                 >
                   <SelectTrigger>
                     <SelectValue />
@@ -614,6 +630,7 @@ export default function PayoutsPage() {
                   <SelectContent>
                     <SelectItem value="per_story">Per story</SelectItem>
                     <SelectItem value="threshold">Threshold</SelectItem>
+                    <SelectItem value="permanent">Permanent (salaried)</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

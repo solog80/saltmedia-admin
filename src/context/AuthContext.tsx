@@ -9,6 +9,7 @@ interface AuthContextType {
   uid: string | null;
   role: string | null;
   isReporter: boolean | null;
+  isPermanent: boolean | null;
   loading: boolean;
   refreshSession: (forceRefresh?: boolean) => Promise<boolean>;
 }
@@ -18,6 +19,7 @@ const AuthContext = createContext<AuthContextType>({
   uid: null,
   role: null,
   isReporter: null,
+  isPermanent: null,
   loading: true,
   refreshSession: async () => false,
 });
@@ -175,6 +177,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [sessionRole, setSessionRole] = useState<string | null>(null);
   const [sessionUid, setSessionUid] = useState<string | null>(null);
   const [sessionIsReporter, setSessionIsReporter] = useState<boolean | null>(null);
+  const [sessionIsPermanent, setSessionIsPermanent] = useState<boolean | null>(null);
   const [loading, setLoading] = useState(true);
 
   // The server session cookie is what every API route trusts. Use it as a
@@ -189,6 +192,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         if (body?.role) setSessionRole(String(body.role));
         if (body?.uid) setSessionUid(String(body.uid));
         if (typeof body?.isReporter === "boolean") setSessionIsReporter(body.isReporter);
+        if (typeof body?.isPermanent === "boolean") setSessionIsPermanent(body.isPermanent);
       })
       .catch(() => {});
     return () => {
@@ -260,6 +264,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
         uid: sessionUid || user?.uid || null,
         role: sessionRole || role,
         isReporter: sessionIsReporter,
+        isPermanent: sessionIsPermanent,
         loading,
         refreshSession,
       }}

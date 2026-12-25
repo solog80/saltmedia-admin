@@ -10,6 +10,7 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Skeleton } from "@/components/ui/skeleton"
 import { useMyPayout } from "@/lib/api/earnings"
+import { useAuth } from "@/context/AuthContext"
 
 function currentMonth(): string {
   const d = new Date()
@@ -55,8 +56,9 @@ function Stat({ label, value, hint }: { label: string; value: string | number; h
 }
 
 export default function MyEarningsPage() {
+  const { isPermanent } = useAuth()
   const [month, setMonth] = useState(currentMonth())
-  const { data, isLoading, isError, error } = useMyPayout(month)
+  const { data, isLoading, isError, error } = useMyPayout(month, isPermanent !== true)
 
   const live = data?.live
   const statement = data?.statement
@@ -107,7 +109,17 @@ export default function MyEarningsPage() {
         </div>
       </div>
 
-      {isLoading && (
+      {isPermanent && (
+        <div className="frosted-glass p-6">
+          <h2 className="text-lg font-semibold text-white">Permanent staff</h2>
+          <p className="mt-1 text-sm text-white/60">
+            You are on the Permanent staff compensation plan and receive a salary, so there is no
+            per-story earnings statement for your account.
+          </p>
+        </div>
+      )}
+
+      {!isPermanent && isLoading && (
         <div className="space-y-3">
           {Array.from({ length: 3 }).map((_, i) => (
             <Skeleton key={i} className="h-28 w-full" />
@@ -115,13 +127,13 @@ export default function MyEarningsPage() {
         </div>
       )}
 
-      {isError && (
+      {!isPermanent && isError && (
         <div className="frosted-glass p-4 text-sm text-red-300">
           {String(error)}
         </div>
       )}
 
-      {!isLoading && !isError && data && (
+      {!isPermanent && !isLoading && !isError && data && (
         <>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-4">
             <div className="frosted-glass p-4">

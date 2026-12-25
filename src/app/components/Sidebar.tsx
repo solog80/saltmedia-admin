@@ -13,7 +13,8 @@ import LogoutButton from './LogoutButton';
 import { useAuth } from '@/context/AuthContext';
 
 const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean; onClose?: () => void }) => {
-  const { isReporter: isActiveReporter } = useAuth();
+  const { isReporter: isActiveReporter, isPermanent } = useAuth();
+  const showEarnings = isActiveReporter !== false && isPermanent !== true;
   const isEditor = role === 'editor';
   const isModerator = role === 'moderator';
   const isReporter = role === 'reporter';
@@ -112,7 +113,7 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
               <Newspaper size={20} />
               <span className={collapsed ? 'hidden' : ''}>My Stories</span>
             </SidebarLink>
-            {isActiveReporter !== false && (
+            {showEarnings && (
               <SidebarLink href="/earnings" collapsed={collapsed} tooltip="My Earnings" onClick={handleNavClick}>
                 <Wallet size={20} />
                 <span className={collapsed ? 'hidden' : ''}>My Earnings</span>
@@ -196,7 +197,7 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
                     <Newspaper size={14} />
                     <span>Stories</span>
                   </SidebarLink>
-                  {isActiveReporter !== false && (
+                  {showEarnings && (
                     <SidebarLink
                       href="/earnings"
                       collapsed={collapsed}

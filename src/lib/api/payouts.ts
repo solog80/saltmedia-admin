@@ -5,7 +5,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query"
 export interface CompensationPlan {
   id: string
   name: string
-  plan_type: "per_story" | "threshold"
+  plan_type: "per_story" | "threshold" | "permanent"
   monthly_base_stories: number
   tv_rate: number
   radio_rate: number
@@ -24,7 +24,7 @@ export interface CompensationPlan {
 export interface CompensationPlanInput {
   id?: string
   name: string
-  planType: "per_story" | "threshold"
+  planType: "per_story" | "threshold" | "permanent"
   monthlyBaseStories: number
   tvRate: number
   radioRate: number

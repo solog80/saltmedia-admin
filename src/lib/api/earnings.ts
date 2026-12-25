@@ -49,7 +49,7 @@ export interface MyPayoutResponse {
   accountability: EarningsAccountability
 }
 
-export function useMyPayout(month: string) {
+export function useMyPayout(month: string, enabled = true) {
   return useQuery({
     queryKey: ["earnings", month],
     queryFn: async () => {
@@ -58,6 +58,6 @@ export function useMyPayout(month: string) {
       if (!res.ok) throw new Error(body?.error || `Failed to load earnings (${res.status})`)
       return body as MyPayoutResponse
     },
-    enabled: Boolean(month),
+    enabled: Boolean(month) && enabled,
   })
 }
