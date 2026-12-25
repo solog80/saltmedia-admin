@@ -2,7 +2,7 @@
 
 import { Suspense, useEffect, useState } from "react"
 import { useSearchParams } from "next/navigation"
-import { GoogleAuthProvider, signInWithPopup } from "firebase/auth"
+import { GoogleAuthProvider, getRedirectResult, signInWithRedirect, type User } from "firebase/auth"
 import { Loader2, MailCheck, ShieldAlert } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -29,6 +29,9 @@ function InviteContent() {
       setLoadingInvite(false)
       return
     }
+    try {
+      localStorage.setItem("pendingInviteToken", token)
+    } catch {}
     fetch(`/api/invite/validate?token=${encodeURIComponent(token)}`, { cache: "no-store" })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}))
@@ -39,35 +42,62 @@ function InviteContent() {
       .finally(() => setLoadingInvite(false))
   }, [token])
 
+  async function finishInviteSignIn(user: User) {
+    const idToken = await user.getIdToken()
+    const claim = await fetch("/api/invite/claim", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ token, idToken }),
+    })
+    const claimBody = await claim.json().catch(() => ({}))
+    if (!claim.ok) throw new Error(claimBody?.error || "Could not accept the invite")
+
+    const freshToken = await user.getIdToken(true)
+    const login = await fetch("/api/login", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken: freshToken }),
+    })
+    const loginBody = await login.json().catch(() => ({}))
+    if (!login.ok) throw new Error(loginBody?.message || "Invite accepted, but sign-in failed")
+    try {
+      localStorage.removeItem("pendingInviteToken")
+    } catch {}
+    window.location.href = claimBody?.role === "editor" ? "/news" : "/pitches"
+  }
+
+  useEffect(() => {
+    if (!token) return
+    let cancelled = false
+    getRedirectResult(auth)
+      .then(async (result) => {
+        if (cancelled || !result?.user) return
+        setLoading(true)
+        setError(null)
+        try {
+          await finishInviteSignIn(result.user)
+        } catch (e) {
+          if (!cancelled) setError(e instanceof Error ? e.message : "Could not accept the invite")
+        } finally {
+          if (!cancelled) setLoading(false)
+        }
+      })
+      .catch(() => {})
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token])
+
   async function acceptWithGoogle() {
     setError(null)
     setLoading(true)
     try {
       const provider = new GoogleAuthProvider()
       provider.setCustomParameters({ prompt: "select_account" })
-      const result = await signInWithPopup(auth, provider)
-      const idToken = await result.user.getIdToken()
-
-      const claim = await fetch("/api/invite/claim", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ token, idToken }),
-      })
-      const claimBody = await claim.json().catch(() => ({}))
-      if (!claim.ok) throw new Error(claimBody?.error || "Could not accept the invite")
-
-      const freshToken = await result.user.getIdToken(true)
-      const login = await fetch("/api/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ idToken: freshToken }),
-      })
-      const loginBody = await login.json().catch(() => ({}))
-      if (!login.ok) throw new Error(loginBody?.message || "Invite accepted, but sign-in failed")
-      window.location.href = claimBody?.role === "editor" ? "/news" : "/pitches"
+      await signInWithRedirect(auth, provider)
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not accept the invite")
-    } finally {
+      setError(e instanceof Error ? e.message : "Google sign-in failed")
       setLoading(false)
     }
   }

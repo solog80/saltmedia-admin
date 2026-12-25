@@ -32,14 +32,47 @@ export default function LoginPage() {
   const [otpInfo, setOtpInfo] = useState<string | null>(null);
 
   const completeLogin = async (idToken: string) => {
-    const res = await fetch('/api/login', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ idToken }),
-    });
-    const data = await res.json();
+    const postLogin = (token: string) =>
+      fetch('/api/login', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ idToken: token }),
+      });
+    let res = await postLogin(idToken);
+    let data = await res.json();
+
+    // A user may have opened an invite link (which saved the token) and then
+    // landed on the normal login page. Claim the pending invite before retrying.
+    let pendingInviteToken = '';
+    try {
+      pendingInviteToken = localStorage.getItem('pendingInviteToken') || '';
+    } catch {}
+    if (!res.ok && res.status === 403 && pendingInviteToken) {
+      const claim = await fetch('/api/invite/claim', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: pendingInviteToken, idToken }),
+      });
+      if (claim.ok) {
+        try {
+          localStorage.removeItem('pendingInviteToken');
+        } catch {}
+        const freshToken = (await auth.currentUser?.getIdToken(true)) || '';
+        if (freshToken) {
+          res = await postLogin(freshToken);
+          data = await res.json();
+        }
+      }
+    }
+
     if (!res.ok) {
-      throw new Error(data.message || 'Unauthorized');
+      const message = data.message || 'Unauthorized';
+      if (res.status === 403 && message.includes('Unauthorized')) {
+        throw new Error(
+          'This account is not active on the Story Desk yet. Please open your invite link and continue with Google to activate it, or ask an admin to update your role.'
+        );
+      }
+      throw new Error(message);
     }
     window.location.href =
       data.role === 'reporter'
