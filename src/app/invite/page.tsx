@@ -10,7 +10,7 @@ import { auth } from "@/lib/firebase"
 
 interface InviteInfo {
   fullName: string
-  email: string
+  email?: string | null
   role?: "reporter" | "editor"
   expiresAt?: string
 }
@@ -104,7 +104,13 @@ function InviteContent() {
                 as {invite.role === "editor" ? "an editor" : "a reporter"}.
               </p>
               <p className="mt-1 text-xs text-white/50">
-                Sign in with Google using <span className="text-white/80">{invite.email}</span>.
+                {invite.email ? (
+                  <>
+                    Sign in with Google using <span className="text-white/80">{invite.email}</span>.
+                  </>
+                ) : (
+                  "Continue with Google to create your account and accept the invite."
+                )}
               </p>
               <Button onClick={acceptWithGoogle} disabled={loading} className="mt-6 w-full">
                 {loading ? <Loader2 className="animate-spin" size={16} /> : null}

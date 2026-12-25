@@ -167,8 +167,12 @@ export default function ReportersPage() {
       setError("Full name is required")
       return
     }
-    if (!editing && !form.email.trim()) {
-      setError("Email is required")
+    if (!editing && !inviteMode && !form.email.trim()) {
+      setError("Email is required when creating a login with a password")
+      return
+    }
+    if (!editing && inviteMode && !form.email.trim() && !form.phone.trim()) {
+      setError("Provide an email address or a WhatsApp phone number so the invite can be delivered")
       return
     }
     if (!editing && !inviteMode && !form.password) {
@@ -267,11 +271,19 @@ export default function ReportersPage() {
     const parsed = lines.map((line, index) => {
       const parts = (line.includes("\t") ? line.split("\t") : line.split(",")).map((part) => part.trim())
       const fullName = parts[0] || ""
-      const email = parts[1] || ""
-      const phone = parts[2] || ""
-      const employeeCode = parts[3] || ""
-      if (!fullName || !email || !email.includes("@")) {
-        return { line: index + 1, raw: line, error: "Use: Full name, email, phone, employee code (phone and code optional)" }
+      let email = parts[1] || ""
+      let phone = parts[2] || ""
+      let employeeCode = parts[3] || ""
+      if (parts.length === 2 && email && !email.includes("@")) {
+        phone = email
+        email = ""
+        employeeCode = ""
+      }
+      if (!fullName || (!email && !phone)) {
+        return { line: index + 1, raw: line, error: "Use: Full name, email, phone, employee code (email or phone required)" }
+      }
+      if (email && !email.includes("@")) {
+        return { line: index + 1, raw: line, error: "Email is not valid" }
       }
       return { line: index + 1, fullName, email, phone, employeeCode, error: "" }
     })
@@ -353,9 +365,11 @@ export default function ReportersPage() {
 
       {inviteNotice && (
         <div className="rounded-md border border-green-400/30 bg-green-500/10 px-4 py-3 text-sm text-green-200">
-          {inviteNotice.emailSent
-            ? `Invite email sent to ${inviteNotice.email}.`
-            : `Invite created for ${inviteNotice.email}, but the email could not be sent.`}{" "}
+          {inviteNotice.email
+            ? inviteNotice.emailSent
+              ? `Invite email sent to ${inviteNotice.email}.`
+              : `Invite created for ${inviteNotice.email}, but the email could not be sent.`
+            : "Invite link created for WhatsApp."}{" "}
           {inviteNotice.whatsappQueued
             ? "WhatsApp invite queued."
             : "No WhatsApp number was provided."}{" "}
@@ -485,7 +499,9 @@ export default function ReportersPage() {
               />
             </div>
             <div className="grid gap-2">
-              <Label htmlFor="reporter-email">Email</Label>
+              <Label htmlFor="reporter-email">
+                Email {!editing && inviteMode ? "(optional when phone is provided)" : ""}
+              </Label>
               <Input
                 id="reporter-email"
                 type="email"
@@ -493,6 +509,11 @@ export default function ReportersPage() {
                 onChange={(e) => setForm({ ...form, email: e.target.value })}
                 disabled={!!editing}
               />
+              {!editing && inviteMode && (
+                <p className="text-xs text-white/40">
+                  Leave email empty to invite by WhatsApp only. They will use Google sign-in when accepting the link.
+                </p>
+              )}
             </div>
             {!editing && (
               <div className="space-y-2 rounded-md border border-white/10 bg-white/5 p-3">
@@ -734,8 +755,9 @@ export default function ReportersPage() {
           <DialogHeader>
             <DialogTitle>Bulk invite reporters</DialogTitle>
             <DialogDescription>
-              One person per line: <code>Full name, email, phone, employee code</code>. Phone and employee code are
-              optional. Each invite is sent by email, and WhatsApp when a phone is provided and alerts are enabled.
+              One person per line: <code>Full name, email, phone, employee code</code>. Email, phone, and employee
+              code are optional individually, but each row needs an email or phone. Invites go by email when present and
+              WhatsApp when a phone is provided.
             </DialogDescription>
           </DialogHeader>
 
@@ -784,7 +806,7 @@ export default function ReportersPage() {
                 value={bulkText}
                 onChange={(e) => setBulkText(e.target.value)}
                 rows={8}
-                placeholder={"Jane Doe, jane@example.com, +256700000001, EMP001\nJohn Doe, john@example.com"}
+                placeholder={"Jane Doe, jane@example.com, +256700000001, EMP001\nJohn Doe, , +256700000002"}
                 className="border-white/20 bg-white/5 font-mono text-xs text-white placeholder:text-white/30"
               />
             </div>
