@@ -268,10 +268,36 @@ export default function StoryForm({
   )
   const needsScript = platforms.some((p) => ["tv", "radio", "social"].includes(p))
   const showScriptField = needsScript
-  const missingScript = needsScript && !hasTextContent(script)
-  const missingArticle = hasWebsitePlatform && !hasTextContent(webArticle)
-  const missingLiveProgram = hasLivePlatform && !program.trim()
-  const submitBlocked = missingScript || missingArticle || missingLiveProgram
+  const hasReadyVideo =
+    media.some((m) => m.status === "ready" && m.kind === "video") ||
+    files.some((f) => f.type.startsWith("video/"))
+  const hasReadyAudio =
+    media.some((m) => m.status === "ready" && m.kind === "audio") ||
+    files.some((f) => f.type.startsWith("audio/"))
+  const hasReadyImage =
+    media.some((m) => m.status === "ready" && m.kind === "image") ||
+    files.some((f) => f.type.startsWith("image/"))
+  const platformReady = (p: Platform): boolean => {
+    switch (p) {
+      case "tv":
+        return hasTextContent(script) && hasReadyVideo
+      case "radio":
+        return hasTextContent(script) && (hasReadyAudio || hasReadyVideo)
+      case "social":
+        return hasTextContent(script) && (hasReadyVideo || hasReadyImage)
+      case "live_tv":
+      case "live_radio":
+        return Boolean(program.trim())
+      case "website":
+        return hasTextContent(webArticle)
+      default:
+        return false
+    }
+  }
+  const readyPlatformsForSubmit = platforms.filter(platformReady)
+  const skippedPlatforms = platforms.filter((p) => !platformReady(p))
+  const skippedLabels = skippedPlatforms.map((p) => PLATFORM_LABEL[p] || p).join(", ")
+  const submitBlocked = platforms.length > 0 && readyPlatformsForSubmit.length === 0
 
   const downloadJobs = existing?.story_download_jobs || []
   const activeDownloads = downloadJobs.some((j) => j.status === "queued" || j.status === "downloading")
@@ -444,22 +470,30 @@ export default function StoryForm({
       return
     }
     if (submit) {
-      const targetPlatforms = submitPlatforms ?? platforms
-      const targetNeedsScript = targetPlatforms.some((p) => ["tv", "radio", "social"].includes(p))
-      const targetNeedsArticle = targetPlatforms.includes("website")
-      const targetNeedsLiveProgram = targetPlatforms.some((p) => p === "live_tv" || p === "live_radio")
-      const targetMissingScript = targetNeedsScript && !hasTextContent(script)
-      const targetMissingArticle = targetNeedsArticle && !hasTextContent(webArticle)
-      const targetMissingLiveProgram = targetNeedsLiveProgram && !program.trim()
-      if (targetMissingScript || targetMissingArticle || targetMissingLiveProgram) {
+      if (submitPlatforms && submitPlatforms.length > 0) {
+        for (const p of submitPlatforms) {
+          if (platformReady(p)) continue
+          const label = PLATFORM_LABEL[p] || p
+          if (p === "live_tv" || p === "live_radio") {
+            setError(`Tell us which show the ${label} story was done for before submitting`)
+          } else if (p === "website") {
+            setError("Add the Articles (Website) content before submitting")
+          } else if (p === "tv") {
+            setError("TV requires the Script and a ready video before submitting")
+          } else if (p === "radio") {
+            setError("Radio requires the Script and a ready audio or video before submitting")
+          } else if (p === "social") {
+            setError("Social requires the Script and a ready image or video before submitting")
+          } else {
+            setError(`Add the required content for ${label} before submitting`)
+          }
+          return
+        }
+      } else if (readyPlatformsForSubmit.length === 0) {
         setError(
-          targetMissingLiveProgram
-            ? "Tell us which show the Live TV or Live Radio story was done for before submitting"
-            : targetMissingScript && targetMissingArticle
-              ? "Add the Script and Articles (Website) content before submitting"
-              : targetMissingScript
-                ? "Add the Script before submitting (required for TV, Radio and Socials)"
-                : "Add the Articles (Website) content before submitting",
+          skippedLabels
+            ? `${skippedLabels}: add the required media/content before submitting`
+            : "Choose at least one platform",
         )
         return
       }
@@ -635,7 +669,7 @@ export default function StoryForm({
                     {PLATFORM_LABEL[f.platform] || f.platform}
                   </span>
                   <Badge className={filingSubmitted ? FILING_CLASS[f.status] : "bg-white/10 text-white/60 border-white/20"}>
-                    {filingSubmitted ? FILING_LABEL[f.status] : "Not submitted"}
+                    {filingSubmitted ? FILING_LABEL[f.status] : "Not submitted — required"}
                   </Badge>
                   {f.rejection_state === "provisional" && (
                     <Badge className="bg-yellow-500/15 text-yellow-300 border-yellow-500/30">
@@ -1114,14 +1148,11 @@ export default function StoryForm({
 
       {(editable || (isAuthor && isOwner && existing?.status === "submitted")) && (
         <div className="flex flex-wrap items-center gap-3">
-          {submitBlocked && (
+          {platforms.length > 0 && skippedPlatforms.length > 0 && (
             <p className="w-full text-xs text-yellow-200/80">
-              Add {missingLiveProgram && "the Live show / Program "}
-              {missingLiveProgram && (missingScript || missingArticle) && "and "}
-              {missingScript && "the Script "}
-              {missingScript && missingArticle && "and "}
-              {missingArticle && "the Articles (Website) "}
-              before submitting for review. You can still save the draft.
+              {readyPlatformsForSubmit.length > 0
+                ? `${skippedLabels} will remain unsubmitted for now. You can add the missing media/content and submit ${skippedPlatforms.length === 1 ? "it" : "them"} later.`
+                : `${skippedLabels}: add the required media/content before submitting. You can still save the draft.`}
             </p>
           )}
           {editable && (
