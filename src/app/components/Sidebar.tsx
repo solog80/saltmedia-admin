@@ -33,12 +33,15 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
 
   const [collapsed, setCollapsed] = useState(false);
   const [storyOpen, setStoryOpen] = useState(true);
+  const [promoOpen, setPromoOpen] = useState(true);
 
   useEffect(() => {
     const saved = localStorage.getItem('sidebar-collapsed');
     if (saved === 'true') setCollapsed(true);
     const savedStory = localStorage.getItem('sidebar-story-open');
     if (savedStory !== null) setStoryOpen(savedStory === 'true');
+    const savedPromo = localStorage.getItem('sidebar-promo-open');
+    if (savedPromo !== null) setPromoOpen(savedPromo === 'true');
   }, []);
 
   const toggle = () => {
@@ -51,6 +54,13 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
   const toggleStory = () => {
     setStoryOpen((prev) => {
       localStorage.setItem('sidebar-story-open', String(!prev));
+      return !prev;
+    });
+  };
+
+  const togglePromo = () => {
+    setPromoOpen((prev) => {
+      localStorage.setItem('sidebar-promo-open', String(!prev));
       return !prev;
     });
   };
@@ -291,6 +301,58 @@ const Sidebar = ({ role, open, onClose }: { role?: string | null; open?: boolean
                       <span>Appeals</span>
                     </SidebarLink>
                   )}
+                </div>
+              )}
+            </div>
+          )
+        )}
+        {(isEditor || isAdmin) && canSee('ssemunnyo') && (
+          collapsed ? (
+            <SidebarLink href="/ssemunnyo/tv" collapsed={collapsed} tooltip="SseMunnyo" onClick={handleNavClick}>
+              <Mic size={20} />
+              <span className="hidden">SseMunnyo</span>
+            </SidebarLink>
+          ) : (
+            <div>
+              <button
+                type="button"
+                onClick={togglePromo}
+                className={`flex w-full items-center gap-3 rounded-md px-3 py-2 text-sm font-medium transition-all ${
+                  pathname.startsWith('/ssemunnyo') ? 'bg-white/10 text-white' : 'text-white/80 hover:bg-white/10 hover:text-white'
+                }`}
+              >
+                <Mic size={20} />
+                <span className="flex-1 text-left">SseMunnyo</span>
+                {promoOpen ? (
+                  <ChevronDown size={14} className="text-white/50" />
+                ) : (
+                  <ChevronRight size={14} className="text-white/50" />
+                )}
+              </button>
+              {promoOpen && (
+                <div className="mt-1 space-y-1">
+                  <SidebarLink
+                    href="/ssemunnyo/tv"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="SseMunnyo TV"
+                    active={isStoryPath('/ssemunnyo/tv')}
+                    onClick={handleNavClick}
+                  >
+                    <Tv size={14} />
+                    <span>TV</span>
+                  </SidebarLink>
+                  <SidebarLink
+                    href="/ssemunnyo/radio"
+                    collapsed={collapsed}
+                    sub
+                    tooltip="SseMunnyo Radio"
+                    active={isStoryPath('/ssemunnyo/radio')}
+                    onClick={handleNavClick}
+                  >
+                    <Radio size={14} />
+                    <span>Radio</span>
+                  </SidebarLink>
                 </div>
               )}
             </div>

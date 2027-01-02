@@ -4,7 +4,7 @@ import { adminCanAccessApi, adminCanAccessPage, firstAdminLanding } from '@/lib/
 
 const publicPaths = ['/login', '/api/login', '/api/logout', '/register', '/api/register', '/invite', '/api/invite', '/api/hls', '/api/whep', '/api/hooks/mediamtx', '/api/stories/share', '/reader.js', '/_next', '/favicon.ico', '/Salt_Media_App_Logo.png', '/Dolmites.jpg', '/google.svg'];
 const moderatorAllowed = ['/ondemand', '/api', '/home', '/login', '/news', '/chat'];
-const editorAllowed = ['/news', '/story-audit', '/stories', '/pitches', '/earnings', '/library', '/api', '/login', '/chat'];
+const editorAllowed = ['/news', '/story-audit', '/stories', '/pitches', '/earnings', '/library', '/ssemunnyo', '/api', '/login', '/chat'];
 const reporterAllowed = ['/stories', '/api/stories', '/pitches', '/api/pitches', '/earnings', '/api/earnings', '/api/media', '/api/login', '/api/logout', '/login'];
 const accountsAllowed = ['/payouts', '/api/payouts', '/api/session', '/api/login', '/api/logout', '/login'];
 
