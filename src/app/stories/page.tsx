@@ -102,7 +102,7 @@ function monthlyTotals(stories: Story[]) {
 export default function StoriesPage() {
   const { role, uid } = useAuth()
   const qc = useQueryClient()
-  const [date, setDate] = useState(todayLocal())
+  const [date, setDate] = useState("")
   const [platformFilter, setPlatformFilter] = useState("")
   const [submittingId, setSubmittingId] = useState<string | null>(null)
   const [deletingStoryId, setDeletingStoryId] = useState<string | null>(null)

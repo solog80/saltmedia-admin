@@ -123,7 +123,7 @@ function groupStories(stories: Story[]): Group[] {
 }
 
 export default function StoryAuditPage() {
-  const [date, setDate] = useState(todayLocal())
+  const [date, setDate] = useState("")
   const [platformFilter, setPlatformFilter] = useState("")
   useEditorialRealtime("story")
   const { data, isLoading, isError, error } = useAuditQueue(date || "all")
