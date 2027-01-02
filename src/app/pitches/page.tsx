@@ -107,7 +107,7 @@ export default function PitchesPage() {
   const isReporter = role === "reporter"
   const canManage = role === "editor" || role === "admin"
 
-  const [date, setDate] = useState(todayLocal())
+  const [date, setDate] = useState("")
   useEditorialRealtime("pitch")
   const { data: pitches = [], isLoading, isError, error } = usePitches({ date: date || undefined })
   const { data: reporters = [] } = useReporters(canManage)
