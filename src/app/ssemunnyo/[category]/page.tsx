@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react"
 import Link from "next/link"
 import { useParams } from "next/navigation"
-import { Download, Loader2, Mic, Music, RefreshCw, Tv, Video } from "lucide-react"
+import { Download, Link2, Loader2, Mic, Music, RefreshCw, Tv, Video } from "lucide-react"
 
 import { Badge } from "@/components/ui/badge"
 import { Button } from "@/components/ui/button"
@@ -69,10 +69,18 @@ export default function SseMunnyoPage() {
             to start, then their name and a video or audio performance.
           </p>
         </div>
-        <Button variant="outline" onClick={() => load()} disabled={loading}>
-          {loading ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <Link href="/ssemunnyo/connect">
+            <Button variant="outline">
+              <Link2 size={15} />
+              Connect WhatsApp
+            </Button>
+          </Link>
+          <Button variant="outline" onClick={() => load()} disabled={loading}>
+            {loading ? <Loader2 className="animate-spin" size={15} /> : <RefreshCw size={15} />}
+            Refresh
+          </Button>
+        </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-2">
